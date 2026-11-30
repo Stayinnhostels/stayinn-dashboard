@@ -9,6 +9,7 @@ export {
   type BookingRemindersResult,
 } from "./getBookings.api";
 export { getBookingApi } from "./getBooking.api";
+export { getBookingIdDocumentsApi } from "./getBookingIdDocuments.api";
 export { getBookingDailyStatsApi } from "./getBookingDailyStats.api";
 export { getBookingOverviewStatsApi } from "./getBookingOverviewStats.api";
 export { postManualBookingApi } from "./postManualBooking.api";

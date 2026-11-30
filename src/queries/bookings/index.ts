@@ -3,7 +3,7 @@ export {
   useBookingsSummaryQuery,
   useSendBookingRemindersMutation,
 } from "./useBookingsQuery";
-export { useBookingQuery } from "./useBookingQuery";
+export { useBookingIdDocumentsQuery, useBookingQuery } from "./useBookingQuery";
 export { useRevenueSummaryQuery } from "./useRevenueSummaryQuery";
 export {
   useCreateManualBookingMutation,

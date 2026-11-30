@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import type { RentPaymentStatus } from "@/types/domain/resident.types";
 
 export const RENT_STATUS_META: Record<RentPaymentStatus, { label: string; icon: typeof Check; pill: string; hint: string }> = {
-  paid: { label: "Paid", icon: Check, pill: "border-glass-divider bg-glass-inset text-ink-2", hint: "Emails a receipt" },
+  paid: { label: "Paid", icon: Check, pill: "border-transparent bg-success-tint text-success", hint: "Emails a receipt" },
   partial: { label: "Partial", icon: Banknote, pill: "border-ink/70 bg-transparent text-ink", hint: "Some collected" },
   not_paid: { label: "Not paid", icon: TriangleAlert, pill: "border-transparent bg-danger-tint text-danger", hint: "Nothing collected" },
   returned: { label: "Returned", icon: RotateCcw, pill: "border-glass-divider bg-glass-inset text-ink-2", hint: "Rent given back" },

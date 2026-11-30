@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, CalendarDays, Loader2, Minus, Pencil, Plus, X } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, CalendarDays, Clock, Loader2, Minus, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { GlassButton, GlassCheckbox, Tag } from "@/components/glass";
-import { Banner, FieldLabel, InputShell, Section, SegmentedField, StepBtn, TextField } from "@/components/admin/walk-in/walk-in-modal";
+import { Banner, DropZone, FieldLabel, InputShell, Section, SegmentedField, StepBtn, TextField } from "@/components/admin/walk-in/walk-in-modal";
+import { ChangeRoomDialog } from "@/components/admin/change-room-dialog";
 import { cn } from "@/lib/utils";
-import { useUpdateBookingDetailsMutation } from "@/queries/bookings";
+import { useBookingIdDocumentsQuery, useUpdateBookingDetailsMutation } from "@/queries/bookings";
+import type { UpdateBookingDetailsInput } from "@/api/bookings/patchBookingDetails.api";
 import { formatMoney, normalizeMoneyCurrency } from "@/lib/payments";
 import type { Booking } from "@/types/domain/booking.types";
 import type { ResidentType } from "@/types/domain/resident.types";
@@ -17,6 +19,35 @@ type Props = {
 };
 
 type StayUnit = "month" | "night";
+type Gender = "male" | "female" | "other" | "";
+type IdType = "cnic" | "b_form" | "passport";
+type PayMethod = NonNullable<UpdateBookingDetailsInput["payment_method"]>;
+
+const PAY_METHODS: [PayMethod, string][] = [["cash", "Cash"], ["card", "Card"], ["bank_transfer", "Bank transfer"], ["jazzcash", "JazzCash"], ["easypaisa", "Easypaisa"]];
+const PAYER_RELATIONS: [string, string][] = [["", "—"], ["self", "Self"], ["father", "Father"], ["mother", "Mother"], ["brother", "Brother"], ["sister", "Sister"], ["guardian", "Guardian"], ["spouse", "Spouse"], ["company", "Company"], ["other", "Other"]];
+
+/** Values for the identity / deposit fields, read from the booking. */
+function extraFrom(b: Booking) {
+  const idType: IdType = b.id_type === "passport" || b.id_type === "b_form" ? b.id_type : "cnic";
+  return {
+    gender: (b.guest_gender ?? "") as Gender,
+    idType,
+    idNumber: (idType === "passport" ? b.guest_passport : b.guest_cnic) ?? "",
+    father: b.guest_father_name ?? "",
+    address: b.guest_permanent_address ?? "",
+    emName: b.guest_guardian_name ?? "",
+    emPhone: b.guest_guardian_contact ?? "",
+    arrival: b.expected_arrival_time ?? "",
+    seatLabel: b.seat_label ?? "",
+    payMethod: (b.payment_method ?? "") as PayMethod,
+    depositAgreed: String(b.security_required ?? b.security_amount ?? ""),
+    depositReturnable: b.security_returnable != null ? String(b.security_returnable) : "",
+    payerName: b.security_payer_name ?? "",
+    payerRelation: b.security_payer_relation ?? "",
+    payerPhone: b.security_payer_phone ?? "",
+  };
+}
+type Extra = ReturnType<typeof extraFrom>;
 
 function addMonthsIso(iso: string, months: number) {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
@@ -66,6 +97,14 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
   const [autoTotal, setAutoTotal] = useState(true);
   const [overrideCheckOut, setOverrideCheckOut] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [extra, setExtra] = useState<Extra>(() => extraFrom(booking));
+  const setX = <K extends keyof Extra>(k: K, v: Extra[K]) => setExtra((x) => ({ ...x, [k]: v }));
+  const [front, setFront] = useState("");
+  const [back, setBack] = useState("");
+  const [moveOpen, setMoveOpen] = useState(false);
+  const docs = useBookingIdDocumentsQuery(booking.id, open);
+  const docFront = extra.idType === "b_form" ? (docs.data?.b_form ?? "") : (docs.data?.front ?? "");
+  const docBack = docs.data?.back ?? "";
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const isNightStay = stayUnit === "night";
@@ -92,7 +131,15 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
     setAutoTotal(true);
     setOverrideCheckOut(false);
     setShowErrors(false);
+    setExtra(extraFrom(booking));
   }, [open, booking]);
+
+  // Load the photos on file once they arrive (and when the ID type picks a different slot).
+  useEffect(() => {
+    if (!open || !docs.data) return;
+    setFront(docFront);
+    setBack(docBack);
+  }, [open, docs.data, docFront, docBack]);
 
   function handleStayUnitChange(next: StayUnit) {
     if (next === stayUnit) return;
@@ -168,7 +215,8 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
     Number.isFinite(Number(totalAmount)) &&
     Number(totalAmount) >= 0 &&
     (residentType !== "employee" || company.trim().length > 0) &&
-    (residentType !== "student" || institution.trim().length > 0);
+    (residentType !== "student" || institution.trim().length > 0) &&
+    !(!isCancelled && !isNightStay && extra.depositReturnable !== "" && !(Number(extra.depositReturnable) <= Number(extra.depositAgreed || 0)));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -188,6 +236,8 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
       guest_institution: institution.trim(),
       notes: notes.trim(),
     };
+
+    Object.assign(input, extraInput());
 
     if (!isCancelled) {
       input.move_in = moveIn;
@@ -223,12 +273,55 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
     );
   }
 
+  function extraInput(): UpdateBookingDetailsInput {
+    const o = extraFrom(booking);
+    const x = extra;
+    const out: UpdateBookingDetailsInput = {};
+    const t = (v: string) => v.trim();
+    if (x.gender !== o.gender) out.guest_gender = x.gender;
+    if (x.idType !== o.idType || t(x.idNumber) !== t(o.idNumber)) {
+      out.id_type = x.idType;
+      if (x.idType === "passport") out.guest_passport = t(x.idNumber).toUpperCase();
+      else out.guest_cnic = t(x.idNumber);
+    }
+    if (t(x.father) !== t(o.father)) out.guest_father_name = t(x.father);
+    if (t(x.address) !== t(o.address)) out.guest_permanent_address = t(x.address);
+    if (t(x.emName) !== t(o.emName)) out.guest_guardian_name = t(x.emName);
+    if (t(x.emPhone) !== t(o.emPhone)) out.guest_guardian_contact = t(x.emPhone);
+    if (x.payMethod !== o.payMethod) out.payment_method = x.payMethod;
+    if (docs.data) {
+      if (x.idType === "b_form") {
+        if (front !== docs.data.b_form) out.guest_b_form_image = front;
+      } else {
+        if (front !== docs.data.front) out.guest_cnic_image_front = front;
+        if (x.idType === "cnic" && back !== docs.data.back) out.guest_cnic_image_back = back;
+      }
+    }
+    if (!isCancelled) {
+      if (x.arrival !== o.arrival) out.expected_arrival_time = x.arrival || null;
+      if (t(x.seatLabel) !== t(o.seatLabel)) out.seat_label = t(x.seatLabel);
+      if (!isNightStay) {
+        if (x.depositAgreed !== o.depositAgreed && x.depositAgreed !== "") out.security_required = Number(x.depositAgreed);
+        if (x.depositReturnable !== o.depositReturnable) out.security_returnable = x.depositReturnable === "" ? null : Number(x.depositReturnable);
+        if (t(x.payerName) !== t(o.payerName)) out.security_payer_name = t(x.payerName);
+        if (x.payerRelation !== o.payerRelation) out.security_payer_relation = x.payerRelation;
+        if (t(x.payerPhone) !== t(o.payerPhone)) out.security_payer_phone = t(x.payerPhone);
+      }
+    }
+    return out;
+  }
+
   const errors: Record<string, string> = {};
   if (!guestName.trim()) errors.name = "Guest name is required";
   if (!guestEmail.trim().includes("@")) errors.email = "Enter a valid email";
   if (guestPhone.trim().length < 5) errors.phone = "Enter a phone number";
   if (residentType === "employee" && !company.trim()) errors.company = "Company name is required";
   if (residentType === "student" && !institution.trim()) errors.institution = "Institution name is required";
+  const depAgreedNum = Number(extra.depositAgreed || 0);
+  if (!isCancelled && !isNightStay) {
+    if (extra.depositAgreed !== "" && !Number.isFinite(depAgreedNum)) errors.deposit = "Enter an amount";
+    if (extra.depositReturnable !== "" && !(Number(extra.depositReturnable) <= depAgreedNum)) errors.returnable = "Cannot be more than the deposit";
+  }
   if (!isCancelled) {
     if (moveIn.length !== 10) errors.moveIn = "Move-in is required";
     if (checkOut.length !== 10) errors.checkOut = "Check-out is required";
@@ -297,10 +390,35 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
                   <div className="md:col-span-2"><TextField label="Guest name" required value={guestName} onChange={setGuestName} error={err("name")} /></div>
                   <TextField label="Email" required value={guestEmail} onChange={setGuestEmail} inputMode="email" placeholder="guest@email.com" error={err("email")} />
                   <TextField label="Phone" required value={guestPhone} onChange={setGuestPhone} inputMode="tel" placeholder="+92 300 1234567" error={err("phone")} />
+                  <div className="md:col-span-2"><SegmentedField label="Gender" value={extra.gender} onChange={(v) => setX("gender", v as Gender)} options={[["male", "Male"], ["female", "Female"], ["other", "Other"]]} /></div>
                 </div>
               </Section>
 
-              <Section num={2} title="Occupation & channel">
+              <Section num={2} title="ID & emergency contact">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <SegmentedField label="ID type" value={extra.idType} onChange={(v) => setX("idType", v as IdType)} options={[["cnic", "CNIC"], ["b_form", "B-Form"], ["passport", "Passport"]]} />
+                  <TextField label={extra.idType === "cnic" ? "CNIC number" : extra.idType === "b_form" ? "B-Form number" : "Passport number"} value={extra.idNumber} onChange={(v) => setX("idNumber", v)} placeholder={extra.idType === "passport" ? "AB1234567" : "00000-0000000-0"} />
+                  <TextField label="Father / husband name" value={extra.father} onChange={(v) => setX("father", v)} placeholder="Father / husband name" />
+                  <TextField label="Permanent address" value={extra.address} onChange={(v) => setX("address", v)} placeholder="Home address" />
+                  <TextField label="Emergency contact" value={extra.emName} onChange={(v) => setX("emName", v)} placeholder="Name" />
+                  <TextField label="Emergency phone" value={extra.emPhone} onChange={(v) => setX("emPhone", v)} inputMode="tel" placeholder="+92 3__ _______" />
+                </div>
+                <div className="flex flex-col gap-2.5">
+                  <span className="text-label font-medium text-ink-2">ID documents</span>
+                  {docs.isLoading ? (
+                    <span className="flex items-center gap-2 text-label text-ink-3"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading photos on file…</span>
+                  ) : docs.isError ? (
+                    <span className="text-label text-danger">Could not load the ID photos. They will be kept as they are.</span>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <DropZone label={extra.idType === "cnic" ? "CNIC front" : extra.idType === "b_form" ? "B-Form" : "Passport photo page"} value={front} onChange={setFront} />
+                      {extra.idType === "cnic" ? <DropZone label="CNIC back" value={back} onChange={setBack} /> : null}
+                    </div>
+                  )}
+                </div>
+              </Section>
+
+              <Section num={3} title="Occupation & channel">
                 <SegmentedField label="Type" value={residentType || "employee"} onChange={(v) => setResidentType(v as ResidentType)} options={[["student", "Student"], ["employee", "Employee"], ["other", "Other"]]} />
                 {residentType === "employee" ? <TextField label="Company name" required value={company} onChange={setCompany} placeholder="Employer or company" error={err("company")} /> : null}
                 {residentType === "student" ? <TextField label="Institution name" required value={institution} onChange={setInstitution} placeholder="College, university, or institute" error={err("institution")} /> : null}
@@ -308,7 +426,23 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
               </Section>
 
               {!isCancelled ? (
-                <Section num={3} title="Stay & billing">
+                <Section num={4} title="Room & stay">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
+                      <FieldLabel>Room</FieldLabel>
+                      <div className="flex items-center gap-2">
+                        <InputShell muted className="flex-1"><span className="truncate text-body text-ink-2">{booking.room_number != null ? `Room ${booking.room_number}` : booking.room_title || "—"}</span></InputShell>
+                        <GlassButton type="button" variant="glass" onClick={() => setMoveOpen(true)}><ArrowRightLeft aria-hidden /> Change room</GlassButton>
+                      </div>
+                    </div>
+                    <div className="min-w-[160px] flex-1"><TextField label="Bed(s)" value={extra.seatLabel} onChange={(v) => setX("seatLabel", v)} placeholder="e.g. Bed 4" /></div>
+                    <label className="flex min-w-[140px] flex-col gap-1.5">
+                      <FieldLabel>Arrival time</FieldLabel>
+                      <InputShell icon={<Clock />}>
+                        <input type="time" value={extra.arrival} onChange={(e) => setX("arrival", e.target.value)} onClick={(e) => e.currentTarget.showPicker?.()} className="w-full cursor-pointer bg-transparent text-body text-ink outline-none [&::-webkit-calendar-picker-indicator]:hidden" />
+                      </InputShell>
+                    </label>
+                  </div>
                   <div className="flex flex-col gap-1.5">
                     <SegmentedField label="Billing type" value={stayUnit} onChange={(v) => handleStayUnitChange(v as StayUnit)} options={[["month", "Monthly rent"], ["night", "Nightly / short visitor"]]} />
                     {stayUnit !== originalStayUnit ? (
@@ -351,7 +485,43 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
                 </Section>
               ) : null}
 
-              <Section num={isCancelled ? 3 : 4} title="Notes">
+              {!isCancelled ? (
+                <Section num={5} title={isNightStay ? "Payment" : "Security deposit & payment"}>
+                  {!isNightStay ? (
+                    <>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <TextField label="Agreed security deposit" value={extra.depositAgreed} onChange={(v) => setX("depositAgreed", v.replace(/[^\d.]/g, ""))} inputMode="decimal" error={err("deposit")} />
+                        <TextField label="Returnable security (give back later)" value={extra.depositReturnable} onChange={(v) => setX("depositReturnable", v.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="Same as deposit" error={err("returnable")} />
+                        <TextField label="Deposit paid by" value={extra.payerName} onChange={(v) => setX("payerName", v)} placeholder={booking.guest_name} />
+                        <label className="flex flex-col gap-1.5">
+                          <FieldLabel>Relation</FieldLabel>
+                          <InputShell>
+                            <select value={extra.payerRelation} onChange={(e) => setX("payerRelation", e.target.value)} className="w-full cursor-pointer bg-transparent text-body text-ink outline-none">
+                              {PAYER_RELATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            </select>
+                          </InputShell>
+                        </label>
+                        <TextField label="Payer phone" value={extra.payerPhone} onChange={(v) => setX("payerPhone", v)} inputMode="tel" placeholder="+92 3__ _______" />
+                      </div>
+                      <p className="text-label text-ink-3">
+                        Collected so far: {formatMoney(booking.security_status === "not_paid" ? 0 : (booking.security_amount ?? 0), cur)}. To take or return deposit money, use the deposit actions on the booking page.
+                      </p>
+                    </>
+                  ) : null}
+                  <label className="flex flex-col gap-1.5 md:max-w-[50%]">
+                    <FieldLabel>Payment method</FieldLabel>
+                    <InputShell>
+                      <select value={extra.payMethod} onChange={(e) => setX("payMethod", e.target.value as PayMethod)} className="w-full cursor-pointer bg-transparent text-body text-ink outline-none">
+                        <option value="">—</option>
+                        {PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </InputShell>
+                  </label>
+                  <p className="text-label text-ink-3">To change money received, edit or refund the payment on the booking page.</p>
+                </Section>
+              ) : null}
+
+              <Section num={isCancelled ? 4 : 6} title="Notes">
                 <div className="glass-2 rounded-[14px] px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-brand-border">
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Internal notes…" className="w-full resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-3" />
                 </div>
@@ -370,6 +540,16 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
           </form>
         </Dialog.Content>
       </Dialog.Portal>
+      <ChangeRoomDialog
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        bookingId={booking.id}
+        currentRoomId={booking.room_id}
+        currentRoomTitle={booking.room_title}
+        seatsBooked={booking.seats_booked}
+        hostelId={booking.hostel_id}
+        bookingStatus={booking.status}
+      />
     </Dialog.Root>
   );
 }

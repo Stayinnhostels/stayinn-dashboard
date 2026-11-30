@@ -46,6 +46,12 @@ export type Booking = {
   security_amount?: number | null;
   /** Planned amount to return to the guest (reminder). */
   security_returnable?: number | null;
+  security_required?: number | null;
+  security_payer_name?: string | null;
+  security_payer_relation?: string | null;
+  security_payer_phone?: string | null;
+  has_cnic_images?: boolean;
+  has_b_form_image?: boolean;
   security_returned?: number | null;
   security_retained?: number | null;
   security_remaining?: number;

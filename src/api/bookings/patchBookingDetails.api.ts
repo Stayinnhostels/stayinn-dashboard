@@ -23,6 +23,25 @@ export type UpdateBookingDetailsInput = {
   price_per_seat?: number;
   total_amount?: number;
   recalculate_total?: boolean;
+  expected_arrival_time?: string | null;
+  guest_gender?: "male" | "female" | "other" | "";
+  id_type?: "cnic" | "b_form" | "passport" | "";
+  guest_cnic?: string;
+  guest_passport?: string;
+  guest_father_name?: string;
+  guest_guardian_name?: string;
+  guest_guardian_contact?: string;
+  guest_permanent_address?: string;
+  /** Data URL; "" removes the photo; omit to keep it. */
+  guest_cnic_image_front?: string;
+  guest_cnic_image_back?: string;
+  guest_b_form_image?: string;
+  payment_method?: "cash" | "card" | "bank_transfer" | "jazzcash" | "easypaisa" | "";
+  security_required?: number;
+  security_returnable?: number | null;
+  security_payer_name?: string;
+  security_payer_relation?: string;
+  security_payer_phone?: string;
 };
 
 type PatchBookingDetailsResponse = {
