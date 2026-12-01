@@ -336,7 +336,7 @@ function BookingDetailPage() {
         open={undoOpen}
         onOpenChange={setUndoOpen}
         title="Undo check-out?"
-        body={`${b.guest_name} will be checked in again and their seat taken back. Any security return or refund recorded at check-out stays as it is — adjust it from Security deposit if needed.`}
+        body={`${b.guest_name} will be checked in again. Their seat, planned move-out date, monthly rent rows and security deposit go back to how they were before check-out, so they show in Monthly Rent and Payments again.`}
         confirm="Check in again"
         busy={updateStatus.isPending}
         onConfirm={() =>

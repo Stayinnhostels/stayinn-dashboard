@@ -80,6 +80,9 @@ export function useUpdateBookingStatusMutation() {
       void queryClient.invalidateQueries({ queryKey: expenseKeys.all });
       void queryClient.invalidateQueries({ queryKey: residentKeys.all });
       void queryClient.invalidateQueries({ queryKey: roomKeys.all });
+      // Check-out / undo moves security money too.
+      void queryClient.invalidateQueries({ queryKey: ["security-deposits"] });
+      void queryClient.invalidateQueries({ queryKey: ["security-payments"] });
     },
   });
 }
