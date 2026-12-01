@@ -32,8 +32,11 @@ export function CheckoutDialog({ booking, open, onOpenChange }: { booking: Booki
   const update = useUpdateBookingStatusMutation();
   const cur = booking.currency ?? "pkr";
   const money = (n: number) => formatMoney(n, cur);
-  const returnable = Number(booking.security_returnable ?? booking.security_amount ?? 0) || 0;
-  const securityHeld = booking.security_status === "paid";
+  // Still held = deposit minus anything already returned/kept earlier.
+  const returnable =
+    Number(booking.security_remaining ?? booking.security_returnable ?? booking.security_amount ?? 0) || 0;
+  const securityHeld = booking.security_status === "paid" && returnable > 0;
+  const securityNotCollected = booking.security_status === "not_paid" && Number(booking.security_amount) > 0;
   const [refund, setRefund] = useState("");
   const [reason, setReason] = useState("None");
   const [checks, setChecks] = useState<Record<CheckKey, boolean>>({ keys_returned: true, no_damage: true, minibar_checked: true, flagged_cleaning: false });
@@ -50,9 +53,15 @@ export function CheckoutDialog({ booking, open, onOpenChange }: { booking: Booki
   const balance = Math.max(0, booking.balance_due ?? charged - paid);
   const refundNum = Number(refund) || 0;
   const tooMuch = securityHeld && refundNum > returnable;
+  const keepNum = securityHeld ? Math.max(0, Math.round((returnable - Math.min(refundNum, returnable)) * 100) / 100) : 0;
+  const setKeep = (v: string) => {
+    const k = Number(v.replace(/[^\d.]/g, "")) || 0;
+    setRefund(String(Math.max(0, Math.round((returnable - Math.min(k, returnable)) * 100) / 100)));
+  };
+  const noReason = securityHeld && keepNum > 0 && reason === "None";
 
   function confirm() {
-    if (tooMuch) return;
+    if (tooMuch || noReason) return;
     update.mutate(
       {
         id: booking.id,
@@ -113,30 +122,68 @@ export function CheckoutDialog({ booking, open, onOpenChange }: { booking: Booki
           </section>
 
           {securityHeld ? (
-            <section className="flex flex-col gap-2.5 rounded-[16px] border border-glass-divider bg-glass-inset px-3.5 py-3">
-              <p className="text-eyebrow text-ink-2 uppercase">Security refund</p>
+            <section className="flex flex-col gap-3 rounded-[16px] border border-glass-divider bg-glass-inset px-3.5 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-eyebrow text-ink-2 uppercase">Security deposit</p>
+                <span className="text-label text-ink-2">
+                  Held <span className="font-semibold text-ink">{money(returnable)}</span>
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                {[
+                  ["Return all", returnable],
+                  ["Keep all", 0],
+                ].map(([label, val]) => (
+                  <button
+                    key={label as string}
+                    type="button"
+                    onClick={() => setRefund(String(val))}
+                    className={`rounded-full border px-3 py-1 text-label font-medium transition-colors ${
+                      refundNum === val ? "border-brand-border bg-brand-tint text-brand-text" : "border-glass-divider text-ink-2 hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-label font-medium text-ink-2">Refund amount ({cur.toUpperCase()}) <span className="text-danger">*</span></span>
+                  <span className="text-label font-medium text-success">Returning to guest</span>
                   <span className={`glass-2 flex h-11 items-center rounded-[14px] px-3.5 focus-within:ring-2 focus-within:ring-brand-border ${tooMuch ? "border-danger!" : ""}`}>
                     <span className="text-body text-ink-2">{cur === "usd" ? "$" : "Rs"}&nbsp;</span>
-                    <input value={refund} inputMode="decimal" onChange={(e) => setRefund(e.target.value.replace(/[^\d.]/g, ""))} className="w-full bg-transparent text-body text-ink outline-none" aria-invalid={tooMuch || undefined} />
+                    <input value={refund} inputMode="decimal" onChange={(e) => setRefund(e.target.value.replace(/[^\d.]/g, ""))} className="w-full bg-transparent text-body text-ink outline-none" aria-invalid={tooMuch || undefined} aria-label="Security returning" />
                   </span>
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-label font-medium text-ink-2">Deduction reason</span>
+                  <span className="text-label font-medium text-danger">Keeping (deduction)</span>
                   <span className="glass-2 flex h-11 items-center rounded-[14px] px-3.5 focus-within:ring-2 focus-within:ring-brand-border">
+                    <span className="text-body text-ink-2">{cur === "usd" ? "$" : "Rs"}&nbsp;</span>
+                    <input value={tooMuch ? "0" : String(keepNum)} inputMode="decimal" onChange={(e) => setKeep(e.target.value)} className="w-full bg-transparent text-body text-ink outline-none" aria-label="Security keeping" />
+                  </span>
+                </label>
+              </div>
+              {keepNum > 0 ? (
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-label font-medium text-ink-2">Reason for keeping <span className="text-danger">*</span></span>
+                  <span className={`glass-2 flex h-11 items-center rounded-[14px] px-3.5 focus-within:ring-2 focus-within:ring-brand-border ${noReason ? "border-danger!" : ""}`}>
                     <select value={reason} onChange={(e) => setReason(e.target.value)} className="w-full cursor-pointer bg-transparent text-body text-ink outline-none">
-                      {REASONS.map((r) => <option key={r}>{r}</option>)}
+                      {REASONS.map((r) => <option key={r} value={r}>{r === "None" ? "Select a reason" : r}</option>)}
                     </select>
                   </span>
                 </label>
-              </div>
-              <div className="flex justify-between text-label">
-                <span className={tooMuch ? "text-danger" : "text-ink-2"}>{tooMuch ? "More than the deposit on file" : "Returnable security on file"}</span>
-                <span className="text-ink">{money(returnable)}</span>
-              </div>
+              ) : null}
+              <p className={`text-label ${tooMuch ? "text-danger" : "text-ink-2"}`}>
+                {tooMuch
+                  ? `Can't return more than ${money(returnable)}.`
+                  : keepNum > 0
+                    ? `Guest gets ${money(Math.min(refundNum, returnable))} back · ${money(keepNum)} kept as income.`
+                    : `Full deposit of ${money(returnable)} goes back to the guest.`}
+              </p>
             </section>
+          ) : securityNotCollected ? (
+            <p className="rounded-[16px] border border-glass-divider bg-glass-inset px-3.5 py-3 text-label text-ink-2">
+              Security deposit of {money(Number(booking.security_amount))} was never collected — nothing to return.
+            </p>
           ) : null}
 
           <section className="flex flex-col gap-3">
@@ -153,7 +200,7 @@ export function CheckoutDialog({ booking, open, onOpenChange }: { booking: Booki
             <Dialog.Close asChild>
               <GlassButton variant="ghost">Cancel</GlassButton>
             </Dialog.Close>
-            <GlassButton onClick={confirm} disabled={tooMuch || update.isPending}>
+            <GlassButton onClick={confirm} disabled={tooMuch || noReason || update.isPending}>
               {update.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />} Confirm check-out
             </GlassButton>
           </div>

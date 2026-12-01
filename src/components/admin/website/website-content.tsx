@@ -348,7 +348,7 @@ function ImageField({ value, onChange }: { value: string; onChange: (v: string) 
 
 /* ───────────── About ───────────── */
 
-export const ABOUT_KEYS: (keyof PropertySettings)[] = ["aboutBadgeText", "aboutTitleLine1", "aboutTitleAccent", "aboutIntro", "aboutMissionHeading", "aboutMissionParagraph1", "aboutMissionParagraph2", "aboutShowMissionStats", "aboutStat1Value", "aboutStat1Label", "aboutStat2Value", "aboutStat2Label", "aboutStat3Value", "aboutStat3Label", "aboutShowBrokerage", "aboutBrokerageValue", "aboutBrokerageLabel", "aboutValuesBadge", "aboutValuesHeading", "aboutValues", "aboutCtaHeading", "aboutCtaDescription", "aboutCtaPrimaryLabel", "aboutCtaPrimaryHref", "aboutCtaSecondaryLabel", "aboutCtaSecondaryHref", "aboutCtaShowSecondary"];
+export const ABOUT_KEYS: (keyof PropertySettings)[] = ["aboutBadgeText", "aboutTitleLine1", "aboutTitleAccent", "aboutIntro", "aboutMissionHeading", "aboutMissionParagraph1", "aboutMissionParagraph2", "aboutShowMissionStats", "aboutStat1Value", "aboutStat1Label", "aboutStat2Value", "aboutStat2Label", "aboutStat3Value", "aboutStat3Label", "aboutShowBrokerage", "aboutBrokerageValue", "aboutBrokerageLabel", "aboutValuesBadge", "aboutValuesHeading", "aboutValues", "aboutCtaHeading", "aboutCtaDescription", "aboutCtaPrimaryLabel", "aboutCtaPrimaryHref", "aboutCtaSecondaryLabel", "aboutCtaSecondaryHref", "aboutCtaShowSecondary", "aboutNearby"];
 const VALUE_ICONS: [AboutValueCard["icon"], LucideIcon][] = [["shield-check", ShieldCheck], ["sparkles", Sparkles], ["heart", Heart], ["users", Users]];
 const valueIcon = (i: string) => VALUE_ICONS.find(([k]) => k === i)?.[1] ?? Sparkles;
 
@@ -456,6 +456,7 @@ export function AboutContent() {
           })}
         </ul>
       </SCard>
+      <NearbyCard draft={draft} />
       <SCard title="Bottom call-to-action" sub="The box at the end of the page">
         <SField label="Heading">
           <input {...text(draft, "aboutCtaHeading")} className={sInput} />
@@ -528,6 +529,7 @@ function EditSheet({
   initial,
   fields,
   icons,
+  optional = [],
   onSave,
 }: {
   open: boolean;
@@ -538,6 +540,8 @@ function EditSheet({
   initial: Record<string, string>;
   fields: [string, string, "input" | "textarea"][];
   icons?: boolean;
+  /** Field keys that may be left empty. */
+  optional?: string[];
   onSave: (v: Record<string, string>) => void;
 }) {
   const [v, setV] = useState<Record<string, string>>(initial);
@@ -591,7 +595,7 @@ function EditSheet({
             </GlassButton>
             <GlassButton
               onClick={() => {
-                if (fields.some(([k]) => !String(v[k] ?? "").trim())) return setErr("Fill in every box");
+                if (fields.some(([k]) => !optional.includes(k) && !String(v[k] ?? "").trim())) return setErr("Fill in every box");
                 onSave(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x).trim()])));
               }}
             >
@@ -680,7 +684,10 @@ export function FaqContent() {
               <GripVertical className="size-4 shrink-0 cursor-grab text-ink-3" aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium text-ink">{f.q}</p>
-                <p className="truncate text-label text-ink-2">{f.a}</p>
+                <p className="truncate text-label text-ink-2">
+                  {f.category ? <span className="font-medium text-ink">{f.category} · </span> : null}
+                  {f.a}
+                </p>
               </div>
               <RowButton label={`Edit ${f.q}`} onClick={() => setEdit({ index: i })} icon={<Pencil />} />
               <RowButton danger label={`Remove ${f.q}`} onClick={() => setRemove(i)} icon={<Trash2 />} />
@@ -706,13 +713,15 @@ export function FaqContent() {
         title={edit?.index != null ? "Edit question" : "Add question"}
         sub="Shown on your FAQ page"
         saveLabel="Save question"
-        initial={edit?.index != null ? (faqs[edit.index] as unknown as Record<string, string>) : { q: "", a: "" }}
+        initial={edit?.index != null ? { category: "", ...(faqs[edit.index] as unknown as Record<string, string>) } : { q: "", a: "", category: "" }}
         fields={[
           ["q", "Question", "input"],
           ["a", "Answer", "textarea"],
+          ["category", "Topic (optional — groups questions on the website, e.g. Booking & payments)", "input"],
         ]}
+        optional={["category"]}
         onSave={(v) => {
-          const item = { q: v.q, a: v.a };
+          const item = { q: v.q, a: v.a, category: (v.category ?? "").trim() };
           const next = [...faqs];
           if (edit?.index != null) next[edit.index] = item;
           else next.push(item);
@@ -733,5 +742,47 @@ export function FaqContent() {
         }}
       />
     </WebsiteShell>
+  );
+}
+
+/** Website About page "Prime location" list (place + distance). */
+function NearbyCard({ draft }: { draft: ReturnType<typeof useSettingsDraft> }) {
+  const rows = ((draft.d.aboutNearby ?? []) as { place: string; distance: string }[]).slice(0, 10);
+  const set = (next: { place: string; distance: string }[]) => draft.set("aboutNearby", next);
+  return (
+    <SCard
+      title="Nearby places"
+      sub="The “Prime location” list on your About page"
+      right={
+        <GlassButton variant="glass" size="sm" className="h-8" disabled={rows.length >= 10} onClick={() => set([...rows, { place: "", distance: "" }])}>
+          <Plus aria-hidden /> Add place
+        </GlassButton>
+      }
+    >
+      <ul className="flex flex-col gap-2">
+        {rows.map((r, i) => (
+          <li key={i} className="flex items-center gap-2">
+            <input
+              value={r.place}
+              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, place: e.target.value } : x)))}
+              placeholder="Place, e.g. Metro station"
+              maxLength={80}
+              aria-label="Place"
+              className={cn(sInput, "flex-1")}
+            />
+            <input
+              value={r.distance}
+              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, distance: e.target.value } : x)))}
+              placeholder="8 min walk"
+              maxLength={40}
+              aria-label="Distance"
+              className={cn(sInput, "w-36")}
+            />
+            <RowButton danger label={`Remove ${r.place || "place"}`} onClick={() => set(rows.filter((_, j) => j !== i))} icon={<Trash2 />} />
+          </li>
+        ))}
+        {rows.length === 0 ? <p className="rounded-[14px] bg-glass-inset px-4 py-6 text-center text-body text-ink-2">No places yet — the section is hidden on the website.</p> : null}
+      </ul>
+    </SCard>
   );
 }

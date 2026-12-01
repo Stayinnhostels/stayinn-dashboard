@@ -93,7 +93,7 @@ const HEAD: Record<Section, [string, string]> = {
 };
 /** Which saved fields each section edits (dirty tracking + reset). */
 const FIELDS: Record<SettingsSection, (keyof PropertySettings)[]> = {
-  hostel: ["hotelName", "tagline", "description", "email", "phone", "emergencyPhone", "emergencyLabel", "address", "city", "country", "mapUrl"],
+  hostel: ["hotelName", "tagline", "description", "email", "phone", "emergencyPhone", "emergencyLabel", "address", "city", "country", "mapUrl", "officeHours"],
   brand: ["logoUrl", "coverImageUrl", "primaryColor", "accentColor", "emailLogoUrl", "emailLogoMaxHeight", "emailLogoMaxWidth"],
   contact: ["whatsapp", "website", "instagram", "facebook", "twitter", "youtube", "linkedin", "threads"],
   reminders: ["rentRemindersEnabled", "rentReminderDays"],
@@ -391,6 +391,9 @@ function HostelSection({ d, set, changed, err }: Ctx) {
             <input {...t("country")} className={sInput} />
           </SField>
         </div>
+        <SField label="Opening hours" changed={changed("officeHours")} hint="Shown in the website footer and contact page, e.g. Mon–Sun · 9am – 9pm.">
+          <input {...t("officeHours")} maxLength={80} placeholder="Mon–Sun · 9am – 9pm" className={sInput} />
+        </SField>
         <SField label="Map link" error={err.mapUrl} changed={changed("mapUrl")} hint="Open your hostel in Google Maps → Share → Copy link. Long share links work too.">
           <SInput icon={<Link2 />} {...t("mapUrl")} placeholder="https://maps.google.com/…" invalid={!!err.mapUrl} />
         </SField>

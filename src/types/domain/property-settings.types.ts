@@ -11,6 +11,10 @@ export type PropertySettings = {
   city: string;
   country: string;
   mapUrl: string;
+  /** Front desk hours shown on the website footer / contact page. */
+  officeHours?: string;
+  /** About page "Prime location" list on the website. */
+  aboutNearby?: { place: string; distance: string }[];
   whatsapp: string | null;
   whatsapp_url: string | null;
   emergencyPhone: string;

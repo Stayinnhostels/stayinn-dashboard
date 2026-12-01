@@ -47,6 +47,7 @@ import { EditBookingDialog } from "@/components/admin/edit-booking-dialog";
 import { ReceiptDialog } from "@/components/admin/booking-detail/receipt-dialog";
 import { RecordPaymentSheet } from "@/components/admin/booking-detail/record-payment-sheet";
 import { CheckoutDialog } from "@/components/admin/booking-detail/checkout-dialog";
+import { ConfirmDialog } from "@/components/admin/settings/settings-kit";
 import { IdImageViewer } from "@/components/admin/id-image-viewer";
 import { DISPLAY_STATUS, bookingDisplayStatus, channelLabel, occupationLine } from "@/components/admin/bookings/booking-format";
 import { useBookingQuery, useUpdateBookingStatusMutation } from "@/queries/bookings";
@@ -123,6 +124,7 @@ function BookingDetailPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
+  const [undoOpen, setUndoOpen] = useState(false);
   const idInput = useRef<HTMLInputElement>(null);
   const [idSlot, setIdSlot] = useState<"front" | "back">("front");
 
@@ -249,6 +251,7 @@ function BookingDetailPage() {
             <DropdownMenuContent align="end" className="glass-3 min-w-[210px] rounded-[16px] border-glass-stroke p-1.5 font-geist text-ink shadow-none [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:rounded-[10px] [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-body">
               {b.status === "pending" ? <DropdownMenuItem onSelect={() => setStatus("confirmed")}>Confirm booking</DropdownMenuItem> : null}
               {b.status === "checked_in" ? <DropdownMenuItem onSelect={() => setCheckoutOpen(true)}>Check out</DropdownMenuItem> : null}
+              {b.status === "checked_out" ? <DropdownMenuItem onSelect={() => setUndoOpen(true)}>Undo check-out</DropdownMenuItem> : null}
               {b.status !== "cancelled" && b.status !== "checked_out" ? <DropdownMenuItem onSelect={() => setPayOpen(true)}>Record payment</DropdownMenuItem> : null}
               <DropdownMenuItem onSelect={() => setSecurityOpen(true)}>Security deposit…</DropdownMenuItem>
               {b.status !== "cancelled" && b.status !== "checked_out" ? <DropdownMenuItem onSelect={() => setMoveOpen(true)}>Move to another room</DropdownMenuItem> : null}
@@ -329,6 +332,26 @@ function BookingDetailPage() {
 
       <RecordPaymentSheet booking={b} open={payOpen} onOpenChange={setPayOpen} onRecorded={(print) => print && setReceiptOpen(true)} />
       <CheckoutDialog booking={b} open={checkoutOpen} onOpenChange={setCheckoutOpen} />
+      <ConfirmDialog
+        open={undoOpen}
+        onOpenChange={setUndoOpen}
+        title="Undo check-out?"
+        body={`${b.guest_name} will be checked in again and their seat taken back. Any security return or refund recorded at check-out stays as it is — adjust it from Security deposit if needed.`}
+        confirm="Check in again"
+        busy={updateStatus.isPending}
+        onConfirm={() =>
+          updateStatus.mutate(
+            { id: b.id, status: "checked_in" },
+            {
+              onSuccess: () => {
+                setUndoOpen(false);
+                toast.success(`${b.guest_name} checked in again`);
+              },
+              onError: (e) => toast.error(e instanceof Error ? e.message : "Could not undo check-out"),
+            },
+          )
+        }
+      />
       <EditBookingDialog booking={b} open={editOpen} onOpenChange={setEditOpen} />
       <ChangeRoomDialog
         open={moveOpen}
