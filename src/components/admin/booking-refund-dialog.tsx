@@ -1,15 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Ban, Check, Loader2, LogOut, Shield, Wallet, X } from "lucide-react";
+import { GlassButton } from "@/components/glass";
+import { cn } from "@/lib/utils";
 import { formatMoney, normalizeMoneyCurrency } from "@/lib/payments";
 import {
   buildBookingRentTimeline,
@@ -152,197 +145,268 @@ export function BookingRefundDialog({
       securityReturnText.trim() !== "");
   const valid = rentValid && securityValid && monthRentValid;
 
-  const title = mode === "cancel" ? "Cancel booking" : "Check out";
-  const description =
-    mode === "cancel"
-      ? requiresRefund
-        ? "Enter refund amount."
-        : "Cancel this booking."
-      : requiresRefund
-        ? "Enter rent returned."
-        : "Complete this stay.";
+  const isCancel = mode === "cancel";
+  const sym = cur === "usd" ? "$" : "Rs";
+  const roomLine = booking
+    ? [
+        booking.room_number != null ? `Room ${booking.room_number}` : null,
+        booking.seat_label ? `Seat ${booking.seat_label}` : null,
+        booking.booking_code ?? null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const rentRefundShown = Number.isFinite(refundNum) ? Math.max(0, Math.min(refundNum, rentBasis)) : 0;
+  const secReturnShown = Number.isFinite(securityReturnNum) ? Math.max(0, Math.min(securityReturnNum, securityRemainingHeld)) : 0;
+  const rentTooMuch = Number.isFinite(refundNum) && refundNum > rentBasis;
+  const secTooMuch = Number.isFinite(securityReturnNum) && securityReturnNum > securityRemainingHeld;
+  const keepToReturn = (v: string, total: number) => {
+    const k = Number(v.replace(/[^\d.]/g, ""));
+    if (!Number.isFinite(k)) return String(total);
+    return String(Math.max(0, Math.round((total - Math.min(k, total)) * 100) / 100));
+  };
+
+  function submit() {
+    const rentRefunded = requiresRefund ? refundNum : 0;
+    if (mode === "checkout") {
+      onConfirm(rentRefunded, {
+        securityReturned: showSecurityCheckout && securityPaid ? securityReturnNum : 0,
+        ...(showMonthRent ? { rentCollected: monthRentNum } : {}),
+      });
+    } else {
+      onConfirm(rentRefunded);
+    }
+  }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="glass-3 fixed inset-x-0 bottom-0 z-50 flex max-h-[92svh] flex-col overflow-hidden rounded-t-[28px] font-geist text-ink outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:max-h-[calc(100svh-48px)] md:w-[500px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[24px] md:data-[state=open]:fade-in-0 md:data-[state=open]:zoom-in-95 md:data-[state=open]:slide-in-from-bottom-0"
+        >
+          {/* Header */}
+          <div className="flex items-start gap-3 border-b border-glass-divider px-5 pt-5 pb-4">
+            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-[12px] [&_svg]:size-[18px]", isCancel ? "bg-danger-tint text-danger" : "bg-brand-tint text-brand-text")}>
+              {isCancel ? <Ban aria-hidden /> : <LogOut aria-hidden />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-hero text-ink">
+                {isCancel ? "Cancel booking" : "Check out"}
+              </Dialog.Title>
+              <p className="truncate text-label text-ink-2">
+                {booking ? <span className="font-medium text-ink">{booking.guest_name}</span> : null}
+                {roomLine ? ` · ${roomLine}` : ""}
+              </p>
+            </div>
+            <Dialog.Close asChild>
+              <button type="button" aria-label="Close" className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-glass-inset hover:text-ink">
+                <X className="size-4" />
+              </button>
+            </Dialog.Close>
+          </div>
 
-        {booking && (
-          <div className="space-y-4">
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm space-y-1">
-              <p className="font-semibold">{booking.guest_name}</p>
-              {mode === "checkout" && rentCollected > 0 ? (
-                <>
-                  <p>
-                    <span className="text-muted-foreground">Rent collected: </span>
-                    <span className="font-bold text-foreground">{formatMoney(rentCollected, cur)}</span>
-                  </p>
-                  {contractTotal > rentCollected ? (
-                    <p className="text-xs text-muted-foreground">
-                      Total {formatMoney(contractTotal, cur)}
-                    </p>
-                  ) : null}
-                </>
+          {booking ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 [&>*]:shrink-0">
+              {/* Summary */}
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[16px] border border-glass-divider bg-glass-divider">
+                <Stat label={mode === "checkout" && rentCollected > 0 ? "Rent collected" : "Booking total"} value={formatMoney(mode === "checkout" && rentCollected > 0 ? rentCollected : contractTotal, cur)} />
+                <Stat
+                  label={showSecurityCheckout ? "Security held" : "Contract total"}
+                  value={showSecurityCheckout ? formatMoney(securityRemainingHeld, cur) : formatMoney(contractTotal, cur)}
+                />
+              </div>
+
+              {/* Rent refund */}
+              {requiresRefund ? (
+                <Section icon={<Wallet />} title={isCancel ? "Refund" : "Rent refund"} aside={`Max ${formatMoney(rentBasis, cur)}`}>
+                  <Quick
+                    options={[
+                      ["Refund none", 0],
+                      ["Refund all", rentBasis],
+                    ]}
+                    value={refundNum}
+                    onPick={(v) => setRefundText(String(v))}
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <MoneyField id="amount-refunded" label="Returned to guest" tone="text-danger" sym={sym} value={refundText} invalid={rentTooMuch} onChange={setRefundText} />
+                    <MoneyField label="Kept (revenue)" tone="text-success" sym={sym} value={rentTooMuch ? "0" : String(retained)} onChange={(v) => setRefundText(keepToReturn(v, rentBasis))} />
+                  </div>
+                  <SplitBar left={rentRefundShown} total={rentBasis} />
+                  {rentTooMuch ? <Hint danger>Can&apos;t refund more than {formatMoney(rentBasis, cur)}.</Hint> : null}
+                </Section>
               ) : (
-                <p className="text-muted-foreground">
-                  Booking total:{" "}
-                  <span className="font-bold text-foreground">{formatMoney(contractTotal, cur)}</span>
+                <p className="rounded-[16px] border border-glass-divider bg-glass-inset px-3.5 py-3 text-label text-ink-2">
+                  {isCancel ? "No payment was collected — nothing to refund." : "No rent refund for this stay."}
                 </p>
               )}
-            </div>
 
-            {requiresRefund ? (
-              <>
-                <div className="grid gap-2">
-                  <Label htmlFor="amount-refunded" required>
-                    {mode === "checkout" && rentCollected > 0
-                      ? "Rent returned to guest"
-                      : "Amount returned to guest"}
-                  </Label>
-                  <Input
-                    id="amount-refunded"
-                    type="text"
-                    inputMode="decimal"
-                    value={refundText}
-                    onChange={(e) => setRefundText(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Max {formatMoney(rentBasis, cur)}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Rent refunded</p>
-                    <p className="font-bold text-rose-600">{formatMoney(Math.max(0, refundNum), cur)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Rent kept (revenue)</p>
-                    <p className="font-bold text-emerald-700">{formatMoney(retained, cur)}</p>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {mode === "cancel" ? "No payment collected." : "No refund."}
-              </p>
-            )}
+              {/* Checkout-month rent */}
+              {showMonthRent && checkoutMonthEntry ? (
+                <Section icon={<Wallet />} title={`${checkoutMonthEntry.label} rent`} aside="Days stayed">
+                  <MoneyField id="month-rent-collected" label="Collected for this month" sym={sym} value={monthRentText} invalid={!monthRentValid} onChange={setMonthRentText} />
+                  <Hint>Enter 0 if nothing was collected — the guest is then removed from {checkoutMonthEntry.label} rent.</Hint>
+                </Section>
+              ) : null}
 
-            {showMonthRent && checkoutMonthEntry ? (
-              <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
-                <Label htmlFor="month-rent-collected" required>
-                  Rent collected for {checkoutMonthEntry.label} (days stayed)
-                </Label>
-                <Input
-                  id="month-rent-collected"
-                  type="text"
-                  inputMode="decimal"
-                  value={monthRentText}
-                  onChange={(e) => setMonthRentText(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Counted as collected in {checkoutMonthEntry.label}. Enter 0 if nothing was
-                  collected — the guest will be removed from monthly rent.
-                </p>
-              </div>
-            ) : null}
-
-            {showSecurityCheckout && securityAmount != null && (
-              <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
-                <p className="text-sm font-semibold">Security deposit</p>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">Originally deposited</span>
-                  <span className="font-bold">{formatMoney(securityAmount, cur)}</span>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">Still held</span>
-                  <span className="font-bold text-emerald-700">
-                    {formatMoney(securityRemainingHeld, cur)}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Status:{" "}
-                  <span className="font-medium text-foreground">
-                    {SECURITY_STATUS_LABELS[booking.security_status ?? "not_paid"] ??
-                      booking.security_status}
-                  </span>
-                </p>
-                {securityPaid ? (
-                  <>
-                    <div className="grid gap-2">
-                      <Label htmlFor="security-returned" required>Security returned to guest now</Label>
-                      <Input
-                        id="security-returned"
-                        type="text"
-                        inputMode="decimal"
-                        value={securityReturnText}
-                        onChange={(e) => setSecurityReturnText(e.target.value)}
+              {/* Security */}
+              {showSecurityCheckout && securityAmount != null ? (
+                <Section
+                  icon={<Shield />}
+                  title="Security deposit"
+                  aside={
+                    <>
+                      Held <span className="font-semibold text-ink">{formatMoney(securityRemainingHeld, cur)}</span>
+                      {securityAmount !== securityRemainingHeld ? <span className="text-ink-3"> of {formatMoney(securityAmount, cur)}</span> : null}
+                    </>
+                  }
+                >
+                  {securityPaid ? (
+                    <>
+                      <Quick
+                        options={[
+                          ["Return all", securityRemainingHeld],
+                          ["Keep all", 0],
+                        ]}
+                        value={securityReturnNum}
+                        onPick={(v) => setSecurityReturnText(String(v))}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Enter 0 to keep the remaining held security. Max {formatMoney(securityRemainingHeld, cur)}.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Security returned</p>
-                        <p className="font-bold text-rose-600">
-                          {formatMoney(Math.max(0, securityReturnNum), cur)}
-                        </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        <MoneyField id="security-returned" label="Returning to guest" tone="text-danger" sym={sym} value={securityReturnText} invalid={secTooMuch} onChange={setSecurityReturnText} />
+                        <MoneyField
+                          label="Keeping (revenue)"
+                          tone="text-success"
+                          sym={sym}
+                          value={secTooMuch ? "0" : String(securityKept)}
+                          onChange={(v) => setSecurityReturnText(keepToReturn(v, securityRemainingHeld))}
+                        />
                       </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Security kept (revenue)</p>
-                        <p className="font-bold text-emerald-700">{formatMoney(securityKept, cur)}</p>
-                      </div>
-                      {securityKept > 0 ? (
-                        <p className="col-span-2 text-xs text-muted-foreground">
-                          Kept security counts as revenue in Monthly Expenses for the checkout month.
-                        </p>
-                      ) : null}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No security was marked as collected. Update the booking&apos;s security status on
-                    the detail page if you took a deposit at check-in.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                      <SplitBar left={secReturnShown} total={securityRemainingHeld} />
+                      <Hint danger={secTooMuch}>
+                        {secTooMuch
+                          ? `Can't return more than ${formatMoney(securityRemainingHeld, cur)}.`
+                          : securityKept > 0
+                            ? `${formatMoney(securityKept, cur)} kept counts as revenue for the checkout month.`
+                            : "Full deposit goes back to the guest."}
+                      </Hint>
+                    </>
+                  ) : (
+                    <Hint>
+                      Status: {SECURITY_STATUS_LABELS[booking.security_status ?? "not_paid"] ?? booking.security_status}. No deposit is marked as collected — update it on the booking page if you took one.
+                    </Hint>
+                  )}
+                </Section>
+              ) : null}
+            </div>
+          ) : null}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={submitting}>
-            {mode === "cancel" ? "Keep booking" : "Go back"}
-          </Button>
-          <Button
-            variant={mode === "cancel" ? "destructive" : "default"}
-            disabled={!valid || submitting}
-            onClick={() => {
-              const rentRefunded = requiresRefund ? refundNum : 0;
-              if (mode === "checkout") {
-                onConfirm(rentRefunded, {
-                  securityReturned:
-                    showSecurityCheckout && securityPaid ? securityReturnNum : 0,
-                  ...(showMonthRent ? { rentCollected: monthRentNum } : {}),
-                });
-              } else {
-                onConfirm(rentRefunded);
-              }
-            }}
-          >
-            {submitting
-              ? mode === "cancel"
-                ? "Cancelling…"
-                : "Saving…"
-              : mode === "cancel"
-                ? "Cancel booking"
-                : "Confirm checkout"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          {/* Footer */}
+          <div className="flex flex-col-reverse gap-2 border-t border-glass-divider px-5 py-4 sm:flex-row sm:justify-end">
+            <GlassButton variant="glass" onClick={onClose} disabled={submitting}>
+              {isCancel ? "Keep booking" : "Go back"}
+            </GlassButton>
+            <GlassButton variant={isCancel ? "danger" : "primary"} disabled={!valid || submitting} onClick={submit}>
+              {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />}
+              {submitting ? (isCancel ? "Cancelling…" : "Saving…") : isCancel ? "Cancel booking" : "Confirm check-out"}
+            </GlassButton>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 bg-glass-inset px-3.5 py-3">
+      <span className="text-label text-ink-2">{label}</span>
+      <span className="text-[18px] leading-6 font-semibold tracking-[-0.2px] text-ink tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function Section({ icon, title, aside, children }: { icon: ReactNode; title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-[16px] border border-glass-divider bg-glass-inset px-3.5 py-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-eyebrow text-ink-2 uppercase [&_svg]:size-3.5">
+          {icon}
+          {title}
+        </p>
+        {aside ? <span className="text-label text-ink-2">{aside}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Quick({ options, value, onPick }: { options: [string, number][]; value: number; onPick: (v: number) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map(([label, v]) => (
+        <button
+          key={label}
+          type="button"
+          onClick={() => onPick(v)}
+          className={cn(
+            "cursor-pointer rounded-full border px-3 py-1 text-label font-medium transition-colors",
+            value === v ? "border-brand-border bg-brand-tint text-brand-text" : "border-glass-divider text-ink-2 hover:text-ink",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MoneyField({
+  id,
+  label,
+  tone,
+  sym,
+  value,
+  invalid,
+  onChange,
+}: {
+  id?: string;
+  label: string;
+  tone?: string;
+  sym: string;
+  value: string;
+  invalid?: boolean;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5" htmlFor={id}>
+      <span className={cn("text-label font-medium", tone ?? "text-ink-2")}>{label}</span>
+      <span className={cn("glass-2 flex h-11 items-center rounded-[14px] px-3.5 focus-within:ring-2 focus-within:ring-brand-border", invalid && "border-danger!")}>
+        <span className="text-body text-ink-2">{sym}&nbsp;</span>
+        <input
+          id={id}
+          value={value}
+          inputMode="decimal"
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, ""))}
+          className="w-full min-w-0 bg-transparent text-body text-ink tabular-nums outline-none"
+          aria-invalid={invalid || undefined}
+        />
+      </span>
+    </label>
+  );
+}
+
+/** Visual split: returned (left, danger) vs kept (right, success). */
+function SplitBar({ left, total }: { left: number; total: number }) {
+  const pct = total > 0 ? Math.min(100, (left / total) * 100) : 0;
+  return (
+    <div className="flex h-1.5 overflow-hidden rounded-full bg-success/70" aria-hidden>
+      <div className="h-full bg-danger/80 transition-[width] duration-300" style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+function Hint({ children, danger }: { children: ReactNode; danger?: boolean }) {
+  return <p className={cn("text-label", danger ? "text-danger" : "text-ink-2")}>{children}</p>;
 }
