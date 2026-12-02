@@ -31,7 +31,7 @@ import {
   GlassField,
   GlassIconButton,
   GlassInput,
-  GlassSelect,
+  GlassListbox,
 } from "@/components/glass";
 import {
   ROOM_AMENITY_OPTIONS,
@@ -506,18 +506,14 @@ export function RoomFormDialog({
                 </GlassField>
                 <GlassField label="Category" required error={show("category")}>
                   {(p) => (
-                    <GlassSelect
+                    <GlassListbox
                       {...p}
                       className={insetInput}
                       value={draft.category}
-                      onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                    >
-                      {categoryOptions.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </GlassSelect>
+                      onValueChange={(v) => setDraft({ ...draft, category: v })}
+                      placeholder="Pick a category"
+                      options={categoryOptions.map((c) => ({ value: c, label: c }))}
+                    />
                   )}
                 </GlassField>
               </div>
@@ -563,19 +559,18 @@ export function RoomFormDialog({
                 </GlassField>
                 <GlassField label="Status">
                   {(p) => (
-                    <GlassSelect
+                    <GlassListbox
                       {...p}
                       className={insetInput}
                       value={draft.status}
-                      onChange={(e) =>
-                        setDraft({ ...draft, status: e.target.value as RoomDraft["status"] })
-                      }
-                    >
-                      <option value="available">Available</option>
-                      <option value="full">Full</option>
-                      <option value="maintenance">Maintenance</option>
-                      <option value="draft">Draft</option>
-                    </GlassSelect>
+                      onValueChange={(v) => setDraft({ ...draft, status: v as RoomDraft["status"] })}
+                      options={[
+                        { value: "available", label: "Available" },
+                        { value: "full", label: "Full" },
+                        { value: "maintenance", label: "Maintenance" },
+                        { value: "draft", label: "Draft" },
+                      ]}
+                    />
                   )}
                 </GlassField>
                 <GlassField label="Display order" required error={show("display_order")}>

@@ -12,6 +12,7 @@ import { useAuthStore } from "@/stores/auth/auth.store";
 import { securityDepositForSeats } from "@/lib/security-deposit";
 import { cn } from "@/lib/utils";
 import { showWalkInSuccessToast } from "./walk-in-toast";
+import { CollectedRow, ReceiptsReady, type SavedPayment } from "./payment-collected";
 import { Banner, DropZone, FieldLabel, InputShell, RoomPicker, Section, SegmentedField, StepBtn, TextField } from "./walk-in-modal";
 import type { Room } from "@/types/domain/room.types";
 
@@ -93,7 +94,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const [retOn, setRetOn] = useState(false);
   const [retInput, setRetInput] = useState("");
   const [method, setMethod] = useState<Method>("cash");
+  /** Rent / security taken at the desk now (Paid) or still owed (Unpaid). */
+  const [rentPaid, setRentPaid] = useState(false);
   const [received, setReceived] = useState("");
+  const [secPaid, setSecPaid] = useState(false);
+  const [saved, setSaved] = useState<SavedPayment | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
   useEffect(() => {
@@ -104,7 +109,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
     setName(""); setCnic(""); setFather(""); setGender("male"); setAddress(""); setPhone(""); setGuardian(""); setEmail("");
     setType("employee"); setOrg(""); setUnit("month"); setMoveIn(todayKey()); setSeats(1); setLength(1);
     setBilling("full"); setFirstInput(""); setPayNow(1); setNegRent(false); setRentInput(""); setNegSec(false); setSecInput(""); setRetOn(false); setRetInput("");
-    setMethod("cash"); setReceived(""); setShowErrors(false);
+    setMethod("cash"); setRentPaid(false); setReceived(""); setSecPaid(false); setSaved(null); setShowErrors(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -178,7 +183,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const daysLeft = dim - mi.getDate() + 1;
   const fullStay = unit === "month" ? firstCharge + monthly * (length - 1) : nightly * seats * length;
   const collectNow = unit === "month" ? firstCharge + monthly * Math.max(0, payNow - 1) + security : fullStay;
-  const receivedNum = received === "" ? 0 : Number(received) || 0;
+  /** Rent due now (months being paid now, or the whole stay for daily guests). */
+  const rentDueNow = collectNow - security;
+  const rentNum = !rentPaid ? 0 : received === "" ? rentDueNow : Number(received) || 0;
+  const secNum = secPaid && unit === "month" ? security : 0;
+  const receivedNum = rentNum + secNum;
   const balance = Math.max(0, collectNow - receivedNum);
   const monthName = mi.toLocaleDateString("en-GB", { month: "short" });
   const moveOut = useMemo(() => {
@@ -206,7 +215,8 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   if (room && seats > Math.max(1, freeSeats)) errors.seats = `Only ${freeSeats} seat(s) available`;
   if (negRent && !(Number(rentInput) > 0)) errors.rent = "Enter the agreed monthly rent";
   if (unit === "month" && billing === "prorate" && customFirst != null && (!Number.isFinite(customFirst) || customFirst < 0)) errors.firstMonth = "Enter a valid amount";
-  if (receivedNum > collectNow) errors.received = `Exceeds ${fmtMoney(collectNow)} — enter that or less`;
+  if (rentPaid && rentNum <= 0) errors.received = "Enter the rent received, or mark rent Unpaid";
+  else if (rentNum > rentDueNow) errors.received = `Exceeds ${fmtMoney(rentDueNow)} rent due now — enter that or less`;
   const errorCount = Object.keys(errors).length;
   const err = (k: string) => (showErrors ? errors[k] : undefined);
 
@@ -244,18 +254,24 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
         ...(negRent ? { price_per_seat: rent } : {}),
         ...(unit === "month" ? { security_amount: security, security_returnable: returnable } : {}),
         payment_method: method,
-        ...(receivedNum > 0 ? { amount_received: receivedNum, amount_includes_security: unit === "month" } : {}),
+        amount_received: receivedNum,
+        amount_includes_security: secNum > 0,
+        rent_collected: rentPaid,
+        ...(unit === "month" ? { security_collected: secPaid } : {}),
       } as Parameters<typeof create.mutate>[0],
       {
         onSuccess: (booking) => {
-          onOpenChange(false);
+          if (rentNum > 0 || secNum > 0) {
+            // Paid → keep the modal open on the receipts step.
+            setSaved({ bookingId: booking.id, guestName: name.trim(), rent: rentNum, security: secNum, heading: checkInNow ? "Member added" : "Reservation saved" });
+          } else onOpenChange(false);
           showWalkInSuccessToast({
             guestName: name.trim(),
             roomLabel: room.room_number != null ? `Room ${room.room_number}` : room.title,
             status: checkInNow ? "checked_in" : "confirmed",
             detail: [receivedNum > 0 ? `paid ${fmtMoney(receivedNum)} ${METHODS.find((m) => m.key === method)?.label.toLowerCase()}` : "unpaid", idUploaded ? "ID saved" : "ID pending"].join(" · "),
           });
-          void navigate({ to: "/admin/bookings/$id", params: { id: booking.id } });
+          if (!(rentNum > 0 || secNum > 0)) void navigate({ to: "/admin/bookings/$id", params: { id: booking.id } });
         },
         onError: (e) => toast.error(e instanceof Error ? e.message : "Could not add the member"),
       },
@@ -287,6 +303,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
             <Dialog.Close aria-label="Close" className="glass-2 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-[12px] text-ink outline-none hover:bg-glass-inset"><X className="size-[18px]" aria-hidden /></Dialog.Close>
           </div>
 
+          {saved ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ReceiptsReady saved={saved} money={fmtMoney} doneLabel="Open booking" onDone={() => { onOpenChange(false); void navigate({ to: "/admin/bookings/$id", params: { id: saved.bookingId } }); }} />
+            </div>
+          ) : (<>
           <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-4 pb-6">
             {/* Payment summary */}
             <div className="flex flex-col gap-3 rounded-[18px] border border-glass-divider bg-glass-inset px-[18px] py-3.5">
@@ -455,7 +476,21 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                     ))}
                   </div>
                 </div>
-                <TextField label={`Amount received (${cur.toUpperCase()})`} value={received} onChange={(v) => setReceived(v.replace(/[^\d.]/g, ""))} placeholder="0" inputMode="decimal" error={err("received")} />
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>Collected now?</FieldLabel>
+                  <CollectedRow
+                    title="Rent"
+                    amount={room ? fmtMoney(rentDueNow) : "—"}
+                    hint={unit === "month" ? `${payNow} month${payNow === 1 ? "" : "s"} due now` : `${length} ${length === 1 ? "night" : "nights"}`}
+                    paid={rentPaid}
+                    onChange={(v) => { setRentPaid(v); if (!v) setReceived(""); }}
+                  >
+                    <TextField label={`Rent received (${cur.toUpperCase()})`} value={received} onChange={(v) => setReceived(v.replace(/[^\d.]/g, ""))} placeholder={String(rentDueNow)} inputMode="decimal" error={err("received")} />
+                  </CollectedRow>
+                  {unit === "month" && security > 0 ? (
+                    <CollectedRow title="Security deposit" amount={fmtMoney(security)} hint={`returnable ${fmtMoney(returnable)}`} paid={secPaid} onChange={setSecPaid} />
+                  ) : null}
+                </div>
               </Section>
             </div>
           </div>
@@ -470,6 +505,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
               {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <UserPlus />} Add member
             </GlassButton>
           </div>
+          </>)}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

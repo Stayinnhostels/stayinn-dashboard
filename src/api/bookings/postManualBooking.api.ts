@@ -45,6 +45,11 @@ export type CreateManualBookingInput = {
   guest_guardian_name?: string;
   payment_method?: "cash" | "card" | "bank_transfer" | "jazzcash" | "easypaisa";
   amount_received?: number;
+  amount_includes_security?: boolean;
+  /** Booking modal "Rent · Paid / Unpaid". */
+  rent_collected?: boolean;
+  /** Booking modal "Security · Paid / Unpaid". */
+  security_collected?: boolean;
 };
 
 type PostManualBookingResponse = {

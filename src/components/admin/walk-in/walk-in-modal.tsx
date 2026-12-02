@@ -35,6 +35,7 @@ import { compressImageFile } from "@/lib/compress-image";
 import { cn } from "@/lib/utils";
 import { securityDepositForSeats } from "@/lib/security-deposit";
 import { showWalkInSuccessToast } from "./walk-in-toast";
+import { CollectedRow, ReceiptsReady, type SavedPayment } from "./payment-collected";
 import type { Room } from "@/types/domain/room.types";
 import type { Bed, BedTakenDetails, RoomAvailability } from "@/types/domain/room-beds.types";
 
@@ -162,7 +163,11 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   const [emPhone, setEmPhone] = useState("");
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
+  /** Rent / security taken at the desk now (Paid) or still owed (Unpaid). */
+  const [rentPaid, setRentPaid] = useState(false);
   const [received, setReceived] = useState("");
+  const [secPaid, setSecPaid] = useState(false);
+  const [saved, setSaved] = useState<SavedPayment | null>(null);
   const [method, setMethod] = useState<Method>("cash");
   const [notes, setNotes] = useState("");
   const [returning, setReturning] = useState<string | null>(null);
@@ -205,6 +210,9 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
     setFront("");
     setBack("");
     setReceived("");
+    setRentPaid(false);
+    setSecPaid(false);
+    setSaved(null);
     setMethod("cash");
     setNotes("");
     setReturning(null);
@@ -284,7 +292,11 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   /** What is due at the desk now: months being paid (+ deposit for monthly members). */
   const dueNow = monthlyStay ? Math.round((firstCharge + monthly * (payMonths - 1) + security) * 100) / 100 : total;
   const monShort = ci.toLocaleDateString("en-GB", { month: "short" });
-  const receivedNum = received.trim() === "" ? 0 : Number(received);
+  /** Rent due now (months being paid now, or the whole stay for daily guests). */
+  const rentDueNow = Math.round((dueNow - security) * 100) / 100;
+  const rentNum = !rentPaid ? 0 : received.trim() === "" ? rentDueNow : Number(received);
+  const secNum = secPaid && monthlyStay ? security : 0;
+  const receivedNum = rentNum + secNum;
   const balance = Math.round((dueNow - receivedNum) * 100) / 100;
   const payState = !seats ? "unpaid" : receivedNum <= 0 ? "unpaid" : receivedNum > dueNow ? "overpaid" : receivedNum >= dueNow ? "paid" : "partial";
   const checkOutKey = addToKey(checkInDate, dur.unit, dur.n);
@@ -310,9 +322,8 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   if ((resType === "employee" || resType === "student") && !org.trim()) errors.org = resType === "employee" ? "Company name is required" : "Institution name is required";
   if (monthlyStay && negRent && !(Number(rentInput) > 0)) errors.rent = "Enter the agreed monthly rent";
   if (monthlyStay && billing === "prorate" && customFirst != null && (!Number.isFinite(customFirst) || customFirst < 0)) errors.firstMonth = "Enter a valid amount";
-  if (received.trim() === "") errors.received = "Enter the amount received (0 if unpaid)";
-  else if (!Number.isFinite(receivedNum) || receivedNum < 0) errors.received = "Enter a valid amount";
-  else if (receivedNum > dueNow && seats) errors.received = `Exceeds ${money(dueNow, currency)} due now — enter ${Math.round(dueNow).toLocaleString("en-US")} or less`;
+  if (rentPaid && (!Number.isFinite(rentNum) || rentNum <= 0)) errors.received = "Enter the rent received, or mark rent Unpaid";
+  else if (rentPaid && rentNum > rentDueNow && seats) errors.received = `Exceeds ${money(rentDueNow, currency)} rent due now — enter ${Math.round(rentDueNow).toLocaleString("en-US")} or less`;
   const errorCount = Object.keys(errors).length;
   const canSave = errorCount === 0 && !conflict;
   const canCheckIn = canSave && idUploaded;
@@ -402,13 +413,17 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
         expected_arrival_time: checkInTime,
         currency,
         amount_received: receivedNum,
-        ...(monthlyStay && receivedNum > 0 ? { amount_includes_security: true } : {}),
+        amount_includes_security: secNum > 0,
+        rent_collected: rentPaid,
+        ...(monthlyStay ? { security_collected: secPaid } : {}),
         payment_method: method,
         notes: notes.trim() || undefined,
       },
       {
         onSuccess: (booking) => {
-          onOpenChange(false);
+          // Paid → keep the modal open on the receipts step; otherwise close as before.
+          if (rentNum > 0 || secNum > 0) setSaved({ bookingId: booking.id, guestName: name.trim(), rent: rentNum, security: secNum, heading: status === "checked_in" ? "Checked in" : "Reservation saved" });
+          else onOpenChange(false);
           showWalkInSuccessToast({
             guestName: name.trim(),
             roomLabel: room.room_number != null ? `Room ${room.room_number}` : room.title,
@@ -420,7 +435,7 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
             ].join(" · "),
             bookingId: booking.id,
           });
-          if (navigateToRoom) void navigate({ to: "/admin/rooms/$id", params: { id: room.id } });
+          if (navigateToRoom && !(rentNum > 0 || secNum > 0)) void navigate({ to: "/admin/rooms/$id", params: { id: room.id } });
         },
         onError: (e) => {
           if (e instanceof ApiError && e.code === "BED_TAKEN") {
@@ -499,6 +514,18 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
             </Dialog.Close>
           </div>
 
+          {saved ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ReceiptsReady
+                saved={saved}
+                money={(n) => money(n, currency)}
+                onDone={() => {
+                  onOpenChange(false);
+                  if (navigateToRoom && room) void navigate({ to: "/admin/rooms/$id", params: { id: room.id } });
+                }}
+              />
+            </div>
+          ) : (<>
           <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {/* Summary strip */}
             <div className="px-6 pt-4">
@@ -851,15 +878,21 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
                           </span>
                         </InputShell>
                       </div>
-                      <TextField
-                        label={`Amount received (${currency.toUpperCase()})`}
-                        required
-                        value={received}
-                        onChange={(v) => setReceived(v.replace(/[^\d.]/g, ""))}
-                        placeholder="0"
-                        inputMode="decimal"
-                        error={fieldError("received")}
-                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <FieldLabel>Collected now?</FieldLabel>
+                      <CollectedRow
+                        title="Rent"
+                        amount={seats ? money(rentDueNow, currency) : "—"}
+                        hint={monthlyStay ? `${payMonths} month${payMonths === 1 ? "" : "s"} due now` : dur.label}
+                        paid={rentPaid}
+                        onChange={(v) => { setRentPaid(v); if (!v) setReceived(""); }}
+                      >
+                        <TextField label={`Rent received (${currency.toUpperCase()})`} value={received} onChange={(v) => setReceived(v.replace(/[^\d.]/g, ""))} placeholder={String(rentDueNow)} inputMode="decimal" error={fieldError("received")} />
+                      </CollectedRow>
+                      {monthlyStay && security > 0 ? (
+                        <CollectedRow title="Security deposit" amount={money(security, currency)} hint={`returnable ${money(returnable, currency)}`} paid={secPaid} onChange={setSecPaid} />
+                      ) : null}
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <FieldLabel>Method</FieldLabel>
@@ -918,6 +951,7 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
               {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <LogIn aria-hidden />} Check in now
             </GlassButton>
           </div>
+          </>)}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

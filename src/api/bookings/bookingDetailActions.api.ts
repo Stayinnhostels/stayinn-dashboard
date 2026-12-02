@@ -1,4 +1,6 @@
 import { apiFetch } from "@/api/apiFetch";
+import { authFetch } from "@/api/authFetch";
+import { filenameFromContentDisposition, triggerBrowserDownload } from "@/lib/download-blob";
 import type { Booking } from "@/types/domain/booking.types";
 
 export type RecordPaymentInput = {
@@ -47,4 +49,14 @@ export async function postInvoiceSharedApi(token: string, id: string, input: { c
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** Booking modal "Download receipt": the invoice / rent receipt PDF (GET /bookings/:id/invoice.pdf). */
+export async function downloadBookingInvoiceApi(token: string, id: string) {
+  const res = await authFetch(`/api/v1/bookings/${id}/invoice.pdf`, {}, token);
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(typeof data.message === "string" ? data.message : `Download failed (${res.status})`);
+  }
+  triggerBrowserDownload(await res.blob(), filenameFromContentDisposition(res.headers.get("Content-Disposition"), "receipt.pdf"));
 }

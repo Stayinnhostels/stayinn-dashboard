@@ -1,7 +1,7 @@
-import { Banknote, Clock, RefreshCw, Shield, TriangleAlert } from "lucide-react";
+import { Banknote, CalendarDays, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, TriangleAlert } from "lucide-react";
 import { formatMoney } from "@/lib/payments";
 import { cn } from "@/lib/utils";
-import type { DepositRow, DepositStatus, DepositsResponse } from "@/types/domain/security-deposits.types";
+import type { DepositMonth, DepositRow, DepositStatus, DepositsResponse } from "@/types/domain/security-deposits.types";
 import { CountUp } from "@/components/admin/dashboard/dashboard-motion";
 
 export const dayMon = (key: string | null | undefined) =>
@@ -151,6 +151,95 @@ export function LeavingBanner({ data, onSettle }: { data: DepositsResponse | und
         <p className="truncate text-label text-ink-2">{formatMoney(data?.leaving_soon.to_return ?? 0, data?.currency)} to give back</p>
       </div>
       <button type="button" onClick={() => onSettle(rows)} className="h-8 cursor-pointer rounded-[10px] bg-brand px-3 text-label font-semibold text-on-brand shadow-[0_4px_14px_-4px_var(--gl-brand)]">Settle</button>
+    </div>
+  );
+}
+
+const shortMon = (mk: string) => new Date(`${mk}-01T00:00:00`).toLocaleDateString("en-GB", { month: "short" });
+export const shiftMonthKey = (mk: string, delta: number) => {
+  const [y, m] = mk.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+export const currentMonthKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+
+/** Deposits collected per month: selected month total + last 12 months as bars (click a bar to pick it). */
+export function DepositCollections({ data, month, onMonthChange }: { data: DepositsResponse | undefined; month: string; onMonthChange: (mk: string) => void }) {
+  const col = data?.collections;
+  if (!col) return null;
+  const c = data?.currency ?? "pkr";
+  const m = (n: number) => formatMoney(n, c);
+  const sel: DepositMonth = col.months.find((x) => x.month === month) ?? col.selected;
+  const max = Math.max(1, ...col.months.map((x) => x.amount));
+  const isCurrent = month >= currentMonthKey();
+  return (
+    <section className="glass-2 flex flex-col gap-4 rounded-[22px] p-4 md:flex-row md:items-stretch md:gap-6 md:p-5" aria-label="Deposits collected by month">
+      <div className="flex min-w-0 flex-col gap-2 md:w-[300px] md:shrink-0 xl:w-[340px]">
+        <div className="flex items-center gap-2">
+          <span className="flex size-8 items-center justify-center rounded-[10px] text-ink-2 [&_svg]:size-4"><CalendarDays /></span>
+          <span className="min-w-0 flex-1 truncate text-body font-medium text-ink-2">Collected by month</span>
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label="Previous month" onClick={() => onMonthChange(shiftMonthKey(month, -1))} className="glass-3 flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-ink hover:brightness-105"><ChevronLeft className="size-4" aria-hidden /></button>
+            <button type="button" aria-label="Next month" disabled={isCurrent} onClick={() => onMonthChange(shiftMonthKey(month, 1))} className="glass-3 flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-ink hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight className="size-4" aria-hidden /></button>
+          </div>
+        </div>
+        <p className="text-eyebrow text-ink-3">{sel.label}</p>
+        <p className="truncate text-[30px] leading-9 font-semibold tracking-tight text-ink"><CountUp value={m(sel.amount)} delay={250} /></p>
+        <p className="truncate text-label text-ink-3">
+          {sel.payments ? `${sel.payments} payment${sel.payments === 1 ? "" : "s"} · ${sel.residents} resident${sel.residents === 1 ? "" : "s"}` : "No deposits collected this month"}
+        </p>
+        <div className="mt-auto grid grid-cols-3 gap-2 pt-1">
+          <MiniStat label="Returned" value={m(sel.returned)} />
+          <MiniStat label="Kept" value={m(sel.kept)} />
+          <MiniStat label={`Total ${col.year}`} value={m(col.year_total)} />
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-[150px] items-end gap-1.5 md:h-full md:min-h-[170px] md:gap-2">
+          {col.months.map((x, i) => {
+            const on = x.month === sel.month;
+            const h = x.amount > 0 ? Math.max(6, Math.round((x.amount / max) * 100)) : 2;
+            return (
+              <button
+                key={x.month}
+                type="button"
+                onClick={() => onMonthChange(x.month)}
+                aria-pressed={on}
+                aria-label={`${x.label}: ${m(x.amount)} collected`}
+                title={`${x.label} · ${m(x.amount)}`}
+                className="group flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end gap-1.5 outline-none"
+              >
+                <span className="flex w-full flex-1 flex-col items-center justify-end gap-1">
+                  <span className={cn("hidden max-w-full truncate text-[11px] leading-4 font-medium xl:block", on ? "text-ink" : "text-transparent group-hover:text-ink-3")}>
+                    {x.amount ? m(x.amount) : "\u00a0"}
+                  </span>
+                  <span
+                    style={{ height: `${h}%`, ["--dash-d" as string]: `${i * 40}ms` }}
+                    className={cn(
+                      "dash-bar block w-full rounded-[8px] transition-colors group-focus-visible:ring-2 group-focus-visible:ring-brand-border",
+                      on ? "bg-brand" : x.amount > 0 ? "bg-ink-3/25 group-hover:bg-brand/40" : "bg-ink-3/15",
+                    )}
+                  />
+                </span>
+                <span className={cn("text-[11px] leading-4", on ? "font-semibold text-ink" : "text-ink-3")}>{shortMon(x.month)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-[12px] bg-glass-inset px-2.5 py-2">
+      <p className="truncate text-[11px] leading-4 text-ink-3">{label}</p>
+      <p className="truncate text-label font-semibold text-ink">{value}</p>
     </div>
   );
 }

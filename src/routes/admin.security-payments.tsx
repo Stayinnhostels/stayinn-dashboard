@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { GlassButton, GlassSearch } from "@/components/glass";
 import { PageHeader } from "@/components/admin/page-header";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { DepositKpis, DepositToDo, LeavingBanner } from "@/components/admin/security/deposits-overview";
+import { DepositCollections, DepositKpis, DepositToDo, LeavingBanner, currentMonthKey } from "@/components/admin/security/deposits-overview";
 import { DepositsTable, type DepositActions } from "@/components/admin/security/deposits-table";
 import { AdjustDialog, DepositHistorySheet, KeepDialog } from "@/components/admin/security/deposit-history-sheet";
 import { ReturnDepositDialog } from "@/components/admin/security/return-deposit-dialog";
@@ -48,9 +48,10 @@ function SecurityDepositsPage() {
   const [q, setQ] = useState("");
   const query = useDebouncedValue(q.trim(), 300);
   const [page, setPage] = useState(1);
+  const [month, setMonth] = useState(currentMonthKey);
   useEffect(() => setPage(1), [tab, scope, query, currency]);
 
-  const params = { hostel, currency, tab, scope, search: query || undefined, page, limit: 10 };
+  const params = { hostel, currency, tab, scope, search: query || undefined, page, limit: 10, month: month === currentMonthKey() ? undefined : month };
   const list = useDepositsQuery(params, Boolean(hostelId));
   const data = list.data;
   const remind = useDepositRemindersMutation();
@@ -158,6 +159,7 @@ function SecurityDepositsPage() {
 
       <div className="flex flex-col gap-4 md:gap-5">
         <DepositKpis data={data} />
+        <DepositCollections data={data} month={month} onMonthChange={setMonth} />
         <DepositToDo data={data} onReturn={(r) => setReturnId(r.booking_id)} onSettleAll={settle} onCollect={(r) => setCollect({ row: r })} onRemind={sendReminders} reminding={remind.isPending} />
         <LeavingBanner data={data} onSettle={settle} />
 

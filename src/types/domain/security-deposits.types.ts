@@ -42,6 +42,16 @@ export type DepositsResponse = {
     planned_return: { amount: number; expected_deductions: number };
     returned_year: { amount: number; residents: number; this_month: number };
     kept_year: { amount: number; note: string };
+    /** Deposits received in the current calendar month. */
+    collected_month?: { month: string; amount: number; residents: number };
+  };
+  /** Deposits received per month (by payment date). Older servers omit it. */
+  collections?: {
+    selected: DepositMonth;
+    year: string;
+    year_total: number;
+    /** 12 months ending at the current (or selected, if later) month. */
+    months: DepositMonth[];
   };
   leaving_soon: { by: string; to_return: number; rows: DepositRow[] };
   not_collected: { rows: DepositRow[]; amount: number };
@@ -51,7 +61,19 @@ export type DepositsResponse = {
   pagination: { page: number; limit: number; total: number; pages: number };
 };
 
+export type DepositMonth = {
+  month: string; // YYYY-MM
+  label: string; // "December 2026"
+  amount: number;
+  residents: number;
+  payments: number;
+  returned: number;
+  kept: number;
+};
+
 export type DepositsParams = {
+  /** YYYY-MM — month shown in "Collected by month". Defaults to the current month. */
+  month?: string;
   hostel?: string;
   currency?: "pkr" | "usd";
   tab?: DepositTab;

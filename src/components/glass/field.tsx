@@ -1,5 +1,6 @@
 import * as React from "react";
-import { ChevronDown, Search } from "lucide-react";
+import * as SelectPrimitive from "@radix-ui/react-select";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -92,6 +93,97 @@ export const GlassSelect = React.forwardRef<HTMLSelectElement, React.ComponentPr
   ),
 );
 GlassSelect.displayName = "GlassSelect";
+
+/**
+ * Custom glass dropdown (Radix Select). Unlike the native <select>, the menu opens directly
+ * under the field, matches its width and uses the glass look on every OS / screen size.
+ */
+export interface GlassListboxOption {
+  value: string;
+  label: React.ReactNode;
+}
+export interface GlassListboxProps {
+  id?: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  options: GlassListboxOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  required?: boolean;
+}
+export function GlassListbox({
+  id,
+  value,
+  onValueChange,
+  options,
+  placeholder = "Select…",
+  disabled,
+  className,
+  required,
+  ...aria
+}: GlassListboxProps) {
+  return (
+    <SelectPrimitive.Root
+      value={value || undefined}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      required={required}
+    >
+      <SelectPrimitive.Trigger
+        id={id}
+        {...aria}
+        className={cn(
+          controlBase,
+          "flex cursor-pointer items-center justify-between gap-2 text-left data-[placeholder]:text-ink-3",
+          "data-[state=open]:border-brand-border data-[state=open]:ring-2 data-[state=open]:ring-brand-tint",
+          className,
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate">
+          <SelectPrimitive.Value placeholder={placeholder} />
+        </span>
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown aria-hidden className="size-[18px] shrink-0 text-ink-2" />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className={cn(
+            "glass-3 z-[80] max-h-[min(320px,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] min-w-40 overflow-hidden rounded-[16px] p-1.5 font-geist text-ink",
+            "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          )}
+        >
+          <SelectPrimitive.Viewport className="flex flex-col gap-0.5">
+            {options.map((o) => (
+              <SelectPrimitive.Item
+                key={o.value}
+                value={o.value}
+                className={cn(
+                  "relative flex h-10 cursor-pointer items-center gap-2 rounded-[10px] pr-9 pl-3 text-body text-ink outline-none select-none",
+                  "data-[highlighted]:bg-glass-inset data-[state=checked]:bg-brand-tint data-[state=checked]:font-medium data-[state=checked]:text-brand-text",
+                  "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                )}
+              >
+                <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="absolute right-3 flex items-center">
+                  <Check aria-hidden className="size-4" />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
 
 /** Sidebar search (40px inset well, ⌘K hint). */
 export const GlassSearch = React.forwardRef<
