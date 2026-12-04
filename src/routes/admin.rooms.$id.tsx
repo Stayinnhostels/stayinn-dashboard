@@ -8,12 +8,15 @@ import {
   ChevronDown,
   ChevronLeft,
   LogOut,
+  Maximize2,
   Pencil,
   Sparkles,
   Trash2,
   TrendingUp,
   UserPlus,
+  X,
 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import { AmenityChip, GlassButton, GlassIconButton, InfoPill, StatusChip, Tag } from "@/components/glass";
 import { RoomFormDialog } from "@/components/admin/room-form-dialog";
@@ -321,7 +324,7 @@ function RoomDetailPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Left column */}
         <div className="flex min-w-0 flex-col gap-5">
-          <AboutCard description={room.description} descriptionHtml={room.description_html} amenities={room.amenities} />
+          <AboutCard description={room.description} descriptionHtml={room.description_html} amenities={room.amenities} title={roomTitle(room)} onEdit={() => setEditing(true)} />
           {isDorm ? (
             <>
               <Card
@@ -607,15 +610,19 @@ function AboutCard({
   description,
   descriptionHtml,
   amenities,
+  title,
+  onEdit,
 }: {
   description?: string | null;
   descriptionHtml?: string | null;
   amenities?: string[];
+  title: string;
+  onEdit?: () => void;
 }) {
   return (
     <Card eyebrow="About this room">
       {description?.trim() ? (
-        <CollapsibleDescription html={descriptionHtml} text={description} />
+        <CollapsibleDescription html={descriptionHtml} text={description} title={title} onEdit={onEdit} />
       ) : (
         <p className="text-body text-ink-3">No description yet.</p>
       )}
@@ -633,16 +640,14 @@ function AboutCard({
 }
 
 /**
- * Long room copy collapses behind "See more", like the website's room page. Height animates
- * both ways; on "See less" the button stays pinned under the cursor so the page doesn't jump.
- * The fade is a mask (not a colour overlay) so it works on glass cards in light and dark.
+ * Long room copy shows a faded preview; "Read full description" opens it in a modal so the
+ * page below (beds, guests, actions) stays where it is.
  */
-function CollapsibleDescription({ html, text }: { html?: string | null; text: string }) {
+function CollapsibleDescription({ html, text, title, onEdit }: { html?: string | null; text: string; title: string; onEdit?: () => void }) {
   const COLLAPSED = 260;
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -657,38 +662,61 @@ function CollapsibleDescription({ html, text }: { html?: string | null; text: st
   const long = full > COLLAPSED + 60;
   const fade = "linear-gradient(to bottom, #000 calc(100% - 96px), transparent)";
 
-  const toggle = () => {
-    if (open) {
-      const btn = btnRef.current;
-      const anchor = btn?.getBoundingClientRect().top ?? 0;
-      const start = performance.now();
-      const pin = () => {
-        if (!btn) return;
-        const drift = btn.getBoundingClientRect().top - anchor;
-        if (Math.abs(drift) >= 1) window.scrollBy(0, drift);
-        if (performance.now() - start < 600) requestAnimationFrame(pin);
-      };
-      requestAnimationFrame(pin);
-    }
-    setOpen((v) => !v);
-  };
-
   return (
     <div className="flex flex-col items-start gap-3">
       <div
         ref={boxRef}
-        id="room-about-text"
-        className="w-full overflow-hidden transition-[max-height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-        style={long ? { maxHeight: open ? full : COLLAPSED, maskImage: open ? undefined : fade, WebkitMaskImage: open ? undefined : fade } : undefined}
+        className="w-full overflow-hidden"
+        style={long ? { maxHeight: COLLAPSED, maskImage: fade, WebkitMaskImage: fade } : undefined}
       >
         <RichTextView html={html} text={text} />
       </div>
       {long ? (
-        <GlassButton ref={btnRef} variant="glass" size="sm" aria-expanded={open} aria-controls="room-about-text" onClick={toggle}>
-          {open ? "See less" : "See more"}
-          <ChevronDown className={cn("transition-transform duration-300", open && "rotate-180")} />
+        <GlassButton variant="glass" size="sm" onClick={() => setOpen(true)}>
+          Read full description <Maximize2 />
         </GlassButton>
       ) : null}
+
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="glass-3 fixed top-1/2 left-1/2 z-50 flex max-h-[min(88svh,900px)] w-[calc(100%-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] font-geist text-ink outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          >
+            <header className="flex shrink-0 items-center justify-between gap-4 border-b border-glass-divider px-6 py-5">
+              <div className="min-w-0">
+                <p className="text-eyebrow text-ink-2 uppercase">About this room</p>
+                <Dialog.Title className="truncate text-hero text-ink">{title}</Dialog.Title>
+              </div>
+              <Dialog.Close asChild>
+                <GlassIconButton aria-label="Close">
+                  <X />
+                </GlassIconButton>
+              </Dialog.Close>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+              <RichTextView html={html} text={text} />
+            </div>
+            {onEdit ? (
+              <footer className="flex shrink-0 justify-end gap-2 border-t border-glass-divider px-6 py-4">
+                <GlassButton variant="ghost" onClick={() => setOpen(false)}>
+                  Close
+                </GlassButton>
+                <GlassButton
+                  variant="glass"
+                  onClick={() => {
+                    setOpen(false);
+                    onEdit();
+                  }}
+                >
+                  <Pencil /> Edit description
+                </GlassButton>
+              </footer>
+            ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }
