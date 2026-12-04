@@ -321,6 +321,7 @@ function RoomDetailPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Left column */}
         <div className="flex min-w-0 flex-col gap-5">
+          <AboutCard description={room.description} descriptionHtml={room.description_html} amenities={room.amenities} />
           {isDorm ? (
             <>
               <Card
@@ -396,7 +397,6 @@ function RoomDetailPage() {
             </Card>
           )}
 
-          {!isDorm ? <AboutCard description={room.description} descriptionHtml={room.description_html} amenities={room.amenities} /> : null}
         </div>
 
         {/* Right column */}
@@ -478,7 +478,6 @@ function RoomDetailPage() {
             </section>
           ) : null}
 
-          {isDorm ? <AboutCard description={room.description} descriptionHtml={room.description_html} amenities={room.amenities} /> : null}
         </div>
       </div>
 
