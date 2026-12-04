@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { RichTextView } from "@/components/glass/rich-text-view";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BedSingle,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   LogOut,
   Pencil,
@@ -615,7 +616,7 @@ function AboutCard({
   return (
     <Card eyebrow="About this room">
       {description?.trim() ? (
-        <RichTextView html={descriptionHtml} text={description} />
+        <CollapsibleDescription html={descriptionHtml} text={description} />
       ) : (
         <p className="text-body text-ink-3">No description yet.</p>
       )}
@@ -629,6 +630,67 @@ function AboutCard({
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * Long room copy collapses behind "See more", like the website's room page. Height animates
+ * both ways; on "See less" the button stays pinned under the cursor so the page doesn't jump.
+ * The fade is a mask (not a colour overlay) so it works on glass cards in light and dark.
+ */
+function CollapsibleDescription({ html, text }: { html?: string | null; text: string }) {
+  const COLLAPSED = 260;
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setFull(el.scrollHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [html, text]);
+
+  const long = full > COLLAPSED + 60;
+  const fade = "linear-gradient(to bottom, #000 calc(100% - 96px), transparent)";
+
+  const toggle = () => {
+    if (open) {
+      const btn = btnRef.current;
+      const anchor = btn?.getBoundingClientRect().top ?? 0;
+      const start = performance.now();
+      const pin = () => {
+        if (!btn) return;
+        const drift = btn.getBoundingClientRect().top - anchor;
+        if (Math.abs(drift) >= 1) window.scrollBy(0, drift);
+        if (performance.now() - start < 600) requestAnimationFrame(pin);
+      };
+      requestAnimationFrame(pin);
+    }
+    setOpen((v) => !v);
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <div
+        ref={boxRef}
+        id="room-about-text"
+        className="w-full overflow-hidden transition-[max-height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        style={long ? { maxHeight: open ? full : COLLAPSED, maskImage: open ? undefined : fade, WebkitMaskImage: open ? undefined : fade } : undefined}
+      >
+        <RichTextView html={html} text={text} />
+      </div>
+      {long ? (
+        <GlassButton ref={btnRef} variant="glass" size="sm" aria-expanded={open} aria-controls="room-about-text" onClick={toggle}>
+          {open ? "See less" : "See more"}
+          <ChevronDown className={cn("transition-transform duration-300", open && "rotate-180")} />
+        </GlassButton>
+      ) : null}
+    </div>
   );
 }
 
