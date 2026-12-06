@@ -764,7 +764,7 @@ function BillingCard({ booking: b }: { booking: Booking }) {
   const payTag = b.no_charge ? null : balance <= 0 && (b.paid_total ?? 0) > 0 ? { tone: "success" as const, label: "Paid" } : (b.paid_total ?? 0) > 0 ? { tone: "warning" as const, label: "Partial" } : { tone: "danger" as const, label: "Unpaid" };
   const lines: [string, number | null | undefined][] = [
     [b.rent_unit === "night" ? "Rate / night" : "Rent / month", b.rent_unit === "night" ? b.rent_amount : monthly],
-    ...(firstMonth ? [[`${firstLabel} (${firstMonthKind(b.first_month_billing, firstMonth.rent_amount, monthly)})`, firstMonth.rent_amount] as [string, number | null]] : []),
+    ...(firstMonth && b.stay_unit !== "night" ? [[`${firstLabel} (${firstMonthKind(b.first_month_billing, firstMonth.rent_amount, monthly)})`, firstMonth.rent_amount] as [string, number | null]] : []),
     [`Full stay (${b.stay_unit === "night" ? `${b.nights} nights` : `${b.months} mo`})`, b.total_amount],
     ...(b.security_amount ? [["Security deposit (once)", b.security_amount] as [string, number], ["Returnable security", b.security_returnable ?? b.security_amount] as [string, number]] : []),
   ];

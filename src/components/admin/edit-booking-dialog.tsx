@@ -94,6 +94,8 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
   const [seats, setSeats] = useState(String(booking.seats_booked ?? 1));
   const [pricePerSeat, setPricePerSeat] = useState(String(booking.price_per_seat ?? 0));
   const [totalAmount, setTotalAmount] = useState(String(booking.total_amount ?? 0));
+  /** Nightly stay already paid and the total changes: does the paid amount follow the new total? */
+  const [paidRent, setPaidRent] = useState<"match" | "keep">("match");
   const [autoTotal, setAutoTotal] = useState(true);
   const [overrideCheckOut, setOverrideCheckOut] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -199,6 +201,16 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
     setCheckOut(derivedCheckOut);
   }, [overrideCheckOut, derivedCheckOut]);
 
+  const paidSoFar = Number(booking.paid_total ?? 0);
+  const newTotalNum = Number(totalAmount);
+  const askPaidRent =
+    !isCancelled &&
+    isNightStay &&
+    stayUnit === originalStayUnit &&
+    paidSoFar > 0 &&
+    Number.isFinite(newTotalNum) &&
+    newTotalNum !== Number(booking.total_amount ?? 0);
+
   const canSave =
     guestName.trim().length > 0 &&
     guestEmail.trim().includes("@") &&
@@ -245,6 +257,7 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
       input.price_per_seat = priceNum;
       input.total_amount = Number(totalAmount);
       input.recalculate_total = false;
+      if (askPaidRent) input.paid_rent = paidRent;
       input.stay_unit = stayUnit;
       if (isNightStay) {
         input.nights = nightsNum;
@@ -482,6 +495,43 @@ export function EditBookingDialog({ booking, open, onOpenChange }: Props) {
                       </label>
                     </div>
                   </div>
+                  {askPaidRent ? (
+                    <div role="radiogroup" aria-label="Paid amount" className="flex flex-col gap-2 rounded-[16px] border border-brand-border bg-brand-tint p-3.5">
+                      <p className="text-body font-semibold text-ink">
+                        {formatMoney(paidSoFar, cur)} was already paid. What should happen to the paid amount?
+                      </p>
+                      {([
+                        ["match", `Mark the new total as paid (${formatMoney(newTotalNum, cur)})`, "The rent payment is changed to the new amount — Payments, collections and stats update with it."],
+                        [
+                          "keep",
+                          `Keep ${formatMoney(paidSoFar, cur)} as paid`,
+                          newTotalNum > paidSoFar
+                            ? `The extra ${formatMoney(newTotalNum - paidSoFar, cur)} shows as balance due.`
+                            : `The guest has paid ${formatMoney(paidSoFar - newTotalNum, cur)} more than the new total — refund it from Payments if needed.`,
+                        ],
+                      ] as const).map(([k, label, hint]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={paidRent === k}
+                          onClick={() => setPaidRent(k)}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-3 rounded-[12px] border px-3 py-2.5 text-left",
+                            paidRent === k ? "border-brand bg-glass-3" : "border-glass-divider bg-glass-inset hover:border-glass-stroke",
+                          )}
+                        >
+                          <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2", paidRent === k ? "border-brand" : "border-ink-3")}>
+                            {paidRent === k ? <span className="size-2 rounded-full bg-brand" /> : null}
+                          </span>
+                          <span className="flex flex-col gap-0.5">
+                            <span className="text-body font-medium text-ink">{label}</span>
+                            <span className="text-label text-ink-2">{hint}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </Section>
               ) : null}
 

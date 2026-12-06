@@ -23,6 +23,8 @@ export type UpdateBookingDetailsInput = {
   price_per_seat?: number;
   total_amount?: number;
   recalculate_total?: boolean;
+  /** Nightly stays already paid: paid amount follows the new total, or stays as recorded. */
+  paid_rent?: "match" | "keep";
   expected_arrival_time?: string | null;
   guest_gender?: "male" | "female" | "other" | "";
   id_type?: "cnic" | "b_form" | "passport" | "";

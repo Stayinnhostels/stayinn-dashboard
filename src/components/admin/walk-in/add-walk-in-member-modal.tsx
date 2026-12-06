@@ -89,6 +89,9 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const [payNow, setPayNow] = useState(1);
   const [negRent, setNegRent] = useState(false);
   const [rentInput, setRentInput] = useState("");
+  /** Daily guest: rate per seat per night, and an optional typed total (empty = rate × seats × nights). */
+  const [nightInput, setNightInput] = useState("");
+  const [nightTotalInput, setNightTotalInput] = useState("");
   const [negSec, setNegSec] = useState(false);
   const [secInput, setSecInput] = useState("");
   const [retOn, setRetOn] = useState(false);
@@ -168,7 +171,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
 
   // ── Money ──
   const listRent = Number(cur === "usd" ? room?.price_per_night_usd ?? room?.price_per_night : room?.price_per_night_pkr) || 0;
-  const nightly = Number(cur === "usd" ? room?.visitor_nightly_rate_usd : room?.visitor_nightly_rate_pkr) || Math.round(listRent / 30);
+  const listNightly = Number(cur === "usd" ? room?.visitor_nightly_rate_usd : room?.visitor_nightly_rate_pkr) || Math.round(listRent / 30);
+  const nightly = nightInput !== "" && Number.isFinite(Number(nightInput)) ? Number(nightInput) : listNightly;
+  const nightCalc = Math.round(nightly * seats * length * 100) / 100;
+  const nightTotalCustom = nightTotalInput !== "" && Number.isFinite(Number(nightTotalInput));
+  const nightTotal = nightTotalCustom ? Number(nightTotalInput) : nightCalc;
   const rent = negRent && Number(rentInput) > 0 ? Number(rentInput) : listRent;
   const monthly = rent * seats;
   const listSecurity = unit === "month" ? securityDepositForSeats(seats, cur) : 0;
@@ -181,7 +188,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const proratedCharge = customFirst != null && Number.isFinite(customFirst) && customFirst >= 0 ? customFirst : prorated;
   const firstCharge = billing === "prorate" ? proratedCharge : monthly;
   const daysLeft = dim - mi.getDate() + 1;
-  const fullStay = unit === "month" ? firstCharge + monthly * (length - 1) : nightly * seats * length;
+  const fullStay = unit === "month" ? firstCharge + monthly * (length - 1) : nightTotal;
   const collectNow = unit === "month" ? firstCharge + monthly * Math.max(0, payNow - 1) + security : fullStay;
   /** Rent due now (months being paid now, or the whole stay for daily guests). */
   const rentDueNow = collectNow - security;
@@ -214,6 +221,8 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   if (!moveIn) errors.moveIn = "Move-in is required";
   if (room && seats > Math.max(1, freeSeats)) errors.seats = `Only ${freeSeats} seat(s) available`;
   if (negRent && !(Number(rentInput) > 0)) errors.rent = "Enter the agreed monthly rent";
+  if (unit === "night" && nightInput !== "" && !(Number(nightInput) >= 0)) errors.nightly = "Enter a valid nightly rate";
+  if (unit === "night" && nightTotalInput !== "" && !(Number(nightTotalInput) >= 0)) errors.nightTotal = "Enter a valid total";
   if (unit === "month" && billing === "prorate" && customFirst != null && (!Number.isFinite(customFirst) || customFirst < 0)) errors.firstMonth = "Enter a valid amount";
   if (rentPaid && rentNum <= 0) errors.received = "Enter the rent received, or mark rent Unpaid";
   else if (rentNum > rentDueNow) errors.received = `Exceeds ${fmtMoney(rentDueNow)} rent due now — enter that or less`;
@@ -248,7 +257,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
         ...(type === "employee" ? { guest_company: org.trim() } : type === "student" ? { guest_institution: org.trim() } : {}),
         seats_booked: seats,
         stay_unit: unit,
-        ...(unit === "month" ? { months: length, months_to_pay: payNow, first_month_billing: billing, ...(billing === "prorate" && customFirst != null && Number.isFinite(customFirst) ? { first_month_amount: customFirst } : {}) } : { nights: length, nightly_rate: nightly }),
+        ...(unit === "month" ? { months: length, months_to_pay: payNow, first_month_billing: billing, ...(billing === "prorate" && customFirst != null && Number.isFinite(customFirst) ? { first_month_amount: customFirst } : {}) } : { nights: length, nightly_rate: nightly, ...(nightTotalCustom ? { total_amount: nightTotal } : {}) }),
         move_in: moveIn,
         currency: cur,
         ...(negRent ? { price_per_seat: rent } : {}),
@@ -464,7 +473,43 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                     {retOn ? <TextField label="Returnable security" value={retInput} onChange={(v) => setRetInput(v.replace(/[^\d.]/g, ""))} placeholder={String(security)} inputMode="decimal" /> : null}
                   </>
                 ) : (
-                  <p className="text-body text-ink-2">Daily guests pay {fmtMoney(nightly)} per night per seat — no security deposit.</p>
+                  <div className="flex flex-col gap-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <TextField
+                        label={`Rate / night per seat (${cur.toUpperCase()})`}
+                        value={nightInput}
+                        onChange={(v) => {
+                          setNightInput(v.replace(/[^\d.]/g, ""));
+                          setNightTotalInput("");
+                        }}
+                        placeholder={String(listNightly)}
+                        inputMode="decimal"
+                        error={err("nightly")}
+                      />
+                      <TextField
+                        label={`Total for stay (${cur.toUpperCase()})`}
+                        value={nightTotalInput}
+                        onChange={(v) => setNightTotalInput(v.replace(/[^\d.]/g, ""))}
+                        placeholder={String(nightCalc)}
+                        inputMode="decimal"
+                        error={err("nightTotal")}
+                      />
+                    </div>
+                    <p className="text-label text-ink-2">
+                      {nightTotalCustom ? (
+                        <>
+                          Custom total · worked out would be {fmtMoney(nightCalc)}.{" "}
+                          <button type="button" className="cursor-pointer font-medium text-brand-text hover:underline" onClick={() => setNightTotalInput("")}>
+                            Use worked-out total
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {fmtMoney(nightly)} × {seats} seat{seats === 1 ? "" : "s"} × {length} night{length === 1 ? "" : "s"} = <span className="font-semibold text-ink">{fmtMoney(nightCalc)}</span> · no security deposit
+                        </>
+                      )}
+                    </p>
+                  </div>
                 )}
                 <div className="flex flex-col gap-1.5">
                   <FieldLabel>Payment method</FieldLabel>
