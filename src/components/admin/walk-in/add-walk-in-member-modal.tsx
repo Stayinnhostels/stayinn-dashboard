@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, CalendarDays, CreditCard, FileUp, Landmark, History, Loader2, Minus, Plus, Search, Smartphone, Sparkles, UserCheck, UserPlus, Wallet, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, CreditCard, FileUp, Landmark, History, Loader2, Minus, Plus, Search, Smartphone, Sparkles, UserCheck, UserPlus, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { GlassButton, Tag } from "@/components/glass";
 import { RoomThumbnail } from "@/components/admin/room-thumbnail";
@@ -430,16 +430,35 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
 
               {/* Returning guest */}
               {returning ? (
-                <Banner tone="success" icon={<UserCheck />} action={{ label: "Not them? Clear", onClick: clearReturning }}>
-                  <span className="font-semibold">Returning guest · {returning.guest_name}</span>
-                  {" — "}
-                  {returning.stays_count && returning.stays_count > 1 ? `${returning.stays_count} stays before. ` : ""}
-                  Last stay{returning.last_stay_detail?.room ? ` in ${returning.last_stay_detail.room}` : ""}
-                  {returning.last_stay_detail?.move_in ? `, ${fmtShort(returning.last_stay_detail.move_in)} – ${fmtShort(returning.last_stay_detail.check_out)}` : ""}
-                  {returning.last_stay_detail ? ` (${returning.last_stay_detail.stay_unit === "night" ? "daily" : "monthly"})` : ""}.
-                  {" "}Details are filled in from their record{returning.has_id_images ? " and their ID on file will be reused" : ""} — pick monthly or daily below.
-                  {returning.last_stay_detail?.status === "checked_in" || returning.last_stay_detail?.status === "confirmed" ? " Note: their last booking is still active." : ""}
-                </Banner>
+                <div className="glass-2 flex items-center gap-3.5 rounded-[18px] p-4">
+                  <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-body font-semibold text-brand-text">
+                    {returning.guest_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+                    <span className="absolute -right-0.5 -bottom-0.5 flex size-[18px] items-center justify-center rounded-full border-2 border-glass-3 bg-success text-white [&_svg]:size-2.5">
+                      <UserCheck aria-hidden />
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-body font-semibold text-ink">{returning.guest_name}</span>
+                      <Tag tone="success" showDot>Returning guest</Tag>
+                      {returning.stays_count && returning.stays_count > 1 ? <span className="text-label text-ink-3">{returning.stays_count} stays</span> : null}
+                    </div>
+                    <p className="mt-0.5 text-label text-ink-2">
+                      Last stay{returning.last_stay_detail?.room ? ` · ${returning.last_stay_detail.room}` : ""}
+                      {returning.last_stay_detail?.move_in ? ` · ${fmtShort(returning.last_stay_detail.move_in)} – ${fmtShort(returning.last_stay_detail.check_out)}` : ""}
+                      {returning.last_stay_detail ? ` · ${returning.last_stay_detail.stay_unit === "night" ? "Daily" : "Monthly"}` : ""}
+                    </p>
+                    <p className="mt-0.5 text-label text-ink-3">
+                      Details filled in from their record. Choose monthly or daily below.
+                      {returning.last_stay_detail?.status === "checked_in" || returning.last_stay_detail?.status === "confirmed" ? (
+                        <span className="font-medium text-warning"> Their last booking is still active.</span>
+                      ) : null}
+                    </p>
+                  </div>
+                  <GlassButton variant="glass" size="sm" type="button" className="shrink-0" onClick={clearReturning}>
+                    <X /> Not them?
+                  </GlassButton>
+                </div>
               ) : (
                 <div className="glass-2 flex flex-col gap-3 rounded-[18px] p-4">
                   <div className="flex items-center gap-3">
@@ -521,8 +540,9 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                   </GlassButton>
                 </div>
                 {reuseId ? (
-                  <p className="rounded-[12px] border border-success bg-success-tint px-3 py-2 text-label font-medium text-success">
-                    ID on file from the last stay will be reused. Upload new photos below only if their ID changed.
+                  <p className="flex items-center gap-2 rounded-[12px] border border-glass-divider bg-glass-inset px-3 py-2 text-label text-ink-2">
+                    <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-success text-white [&_svg]:size-2.5"><Check aria-hidden /></span>
+                    <span><span className="font-medium text-ink">ID on file will be reused.</span> Upload new photos only if their ID changed.</span>
                   </p>
                 ) : null}
                 {useBForm ? (
