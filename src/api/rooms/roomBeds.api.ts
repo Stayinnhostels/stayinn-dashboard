@@ -56,3 +56,12 @@ export async function patchRoomOpsApi(
     body: JSON.stringify(fields),
   });
 }
+
+/** Walk-in "Stayed here before?" — past guests matching a name, phone or CNIC (one row per person). */
+export async function searchReturningGuestsApi(token: string, q: string): Promise<ReturningGuest[]> {
+  const data = await apiFetch<{ success: boolean; guests: ReturningGuest[] }>(
+    `/api/v1/bookings/guest-search?q=${encodeURIComponent(q)}`,
+    { token },
+  );
+  return data.guests ?? [];
+}

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, CalendarDays, CreditCard, FileUp, Landmark, Loader2, Minus, Plus, Search, Smartphone, Sparkles, UserCheck, UserPlus, Wallet, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, CreditCard, FileUp, Landmark, History, Loader2, Minus, Plus, Search, Smartphone, Sparkles, UserCheck, UserPlus, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { GlassButton, Tag } from "@/components/glass";
 import { RoomThumbnail } from "@/components/admin/room-thumbnail";
 import { ocrCnicApi } from "@/api/residents";
-import { getReturningGuestApi } from "@/api/rooms/roomBeds.api";
+import { searchReturningGuestsApi } from "@/api/rooms/roomBeds.api";
 import { useCreateManualBookingMutation } from "@/queries/bookings";
 import { useHostelScope } from "@/lib/use-hostel-scope";
 import { useAuthStore } from "@/stores/auth/auth.store";
@@ -78,7 +78,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const [lookupQ, setLookupQ] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
   const [returning, setReturning] = useState<ReturningGuest | null>(null);
-  const [lookupMiss, setLookupMiss] = useState(false);
+  const [matches, setMatches] = useState<ReturningGuest[] | null>(null);
   const [name, setName] = useState("");
   const [cnic, setCnic] = useState("");
   const [father, setFather] = useState("");
@@ -119,7 +119,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
     setRoom(initialRoom);
     setPicking(!initialRoom);
     setUseBForm(false); setFront(""); setBack(""); setBForm(""); setPdf(""); setPdfName(""); setPdfText({}); setAuto([]);
-    setLookupQ(""); setReturning(null); setLookupMiss(false);
+    setLookupQ(""); setReturning(null); setMatches(null);
     setName(""); setCnic(""); setFather(""); setGender("male"); setAddress(""); setPhone(""); setGuardian(""); setEmail("");
     setType("employee"); setOrg(""); setUnit("month"); setMoveIn(todayKey()); setSeats(1); setLength(1);
     setBilling("full"); setFirstInput(""); setPayNow(1); setNegRent(false); setRentInput(""); setNegSec(false); setSecInput(""); setRetOn(false); setRetInput("");
@@ -219,36 +219,44 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const reuseId = Boolean(returning?.has_id_images) && !newIdUploaded;
   const idUploaded = newIdUploaded || reuseId;
 
-  async function findReturning(q = lookupQ) {
-    const d = q.replace(/\D/g, "");
-    if (!token || d.length < 7) return;
-    setLookupBusy(true);
-    setLookupMiss(false);
-    try {
-      const isCnic = d.length === 13;
-      const g = await getReturningGuestApi(token, isCnic ? { cnic: d } : { phone: q });
-      if (!g) {
-        setLookupMiss(true);
-        return;
-      }
-      setReturning(g);
-      setName(g.guest_name || "");
-      setPhone(g.guest_phone || "");
-      setEmail(g.guest_email || "");
-      if (g.guest_gender === "male" || g.guest_gender === "female" || g.guest_gender === "other") setGender(g.guest_gender);
-      if (g.id_type === "b_form") setUseBForm(true);
-      setCnic(g.guest_cnic || "");
-      setFather(g.guest_father_name || "");
-      setAddress(g.guest_permanent_address || "");
-      setGuardian(g.guest_guardian_contact || "");
-      if (g.resident_type === "student" || g.resident_type === "employee" || g.resident_type === "other") {
-        setType(g.resident_type);
-        setOrg(g.resident_type === "student" ? g.guest_institution || "" : g.resident_type === "employee" ? g.guest_company || "" : "");
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not search past guests");
-    } finally {
+  // Search past guests as the admin types (name, phone or CNIC), debounced.
+  useEffect(() => {
+    const q = lookupQ.trim();
+    const ok = q.replace(/\D/g, "").length >= 4 || q.replace(/[^\p{L}]/gu, "").length >= 2;
+    if (!token || returning || !ok) {
+      setMatches(null);
       setLookupBusy(false);
+      return;
+    }
+    setLookupBusy(true);
+    let live = true;
+    const t = setTimeout(() => {
+      searchReturningGuestsApi(token, q)
+        .then((r) => live && setMatches(r))
+        .catch(() => live && setMatches([]))
+        .finally(() => live && setLookupBusy(false));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [lookupQ, token, returning]);
+
+  function applyGuest(g: ReturningGuest) {
+    setReturning(g);
+    setMatches(null);
+    setName(g.guest_name || "");
+    setPhone(g.guest_phone || "");
+    setEmail(g.guest_email || "");
+    if (g.guest_gender === "male" || g.guest_gender === "female" || g.guest_gender === "other") setGender(g.guest_gender);
+    if (g.id_type === "b_form") setUseBForm(true);
+    setCnic(g.guest_cnic || "");
+    setFather(g.guest_father_name || "");
+    setAddress(g.guest_permanent_address || "");
+    setGuardian(g.guest_guardian_contact || "");
+    if (g.resident_type === "student" || g.resident_type === "employee" || g.resident_type === "other") {
+      setType(g.resident_type);
+      setOrg(g.resident_type === "student" ? g.guest_institution || "" : g.resident_type === "employee" ? g.guest_company || "" : "");
     }
   }
   function clearReturning() {
@@ -433,27 +441,70 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                   {returning.last_stay_detail?.status === "checked_in" || returning.last_stay_detail?.status === "confirmed" ? " Note: their last booking is still active." : ""}
                 </Banner>
               ) : (
-                <div className="glass-2 flex flex-col gap-2 rounded-[18px] p-4">
-                  <FieldLabel>Stayed here before?</FieldLabel>
-                  <div className="flex gap-2">
-                    <InputShell icon={<Search />}>
-                      <input
-                        value={lookupQ}
-                        onChange={(e) => { setLookupQ(e.target.value); setLookupMiss(false); }}
-                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void findReturning(); } }}
-                        placeholder="Search by phone or CNIC"
-                        inputMode="tel"
-                        aria-label="Search past guests by phone or CNIC"
-                        className="w-full bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
-                      />
-                    </InputShell>
-                    <GlassButton variant="glass" type="button" disabled={lookupBusy || lookupQ.replace(/\D/g, "").length < 7} onClick={() => void findReturning()}>
-                      {lookupBusy ? <Loader2 className="animate-spin" /> : <Search />} Find
-                    </GlassButton>
+                <div className="glass-2 flex flex-col gap-3 rounded-[18px] p-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-brand-tint text-brand-text [&_svg]:size-[18px]">
+                      <History aria-hidden />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-body font-semibold text-ink">Stayed here before?</p>
+                      <p className="text-label text-ink-2">Type a name, phone or CNIC. Matching guests appear below as you type.</p>
+                    </div>
                   </div>
-                  <p className="text-label text-ink-3">
-                    {lookupMiss ? "No past guest with that phone or CNIC — fill in the details below." : "Finds their last booking and fills in name, CNIC, address, guardian and ID."}
-                  </p>
+                  <InputShell icon={lookupBusy ? <Loader2 className="animate-spin" /> : <Search />}>
+                    <input
+                      value={lookupQ}
+                      onChange={(e) => setLookupQ(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches?.length === 1) applyGuest(matches[0]); } }}
+                      placeholder="Name, phone or CNIC"
+                      aria-label="Search past guests by name, phone or CNIC"
+                      className="w-full bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
+                    />
+                    {lookupQ ? (
+                      <button type="button" aria-label="Clear search" onClick={() => setLookupQ("")} className="cursor-pointer text-ink-3 hover:text-ink [&_svg]:size-4">
+                        <X />
+                      </button>
+                    ) : null}
+                  </InputShell>
+                  {matches && matches.length ? (
+                    <ul className="flex flex-col gap-1.5" aria-label="Matching past guests">
+                      {matches.map((g) => (
+                        <li key={g.booking_id}>
+                          <button
+                            type="button"
+                            onClick={() => applyGuest(g)}
+                            className="group flex w-full cursor-pointer items-center gap-3 rounded-[14px] border border-glass-divider bg-glass-inset px-3 py-2.5 text-left transition-colors hover:border-brand-border hover:bg-brand-tint"
+                          >
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-glass-3 text-label font-semibold text-ink">
+                              {g.guest_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-body font-semibold text-ink">{g.guest_name}</span>
+                              <span className="block truncate text-label text-ink-2">
+                                {[g.guest_phone, g.guest_cnic ? `CNIC ···${g.guest_cnic.replace(/\D/g, "").slice(-4)}` : null].filter(Boolean).join(" · ")}
+                              </span>
+                            </span>
+                            <span className="hidden shrink-0 flex-col items-end sm:flex">
+                              <span className="text-label font-medium text-ink">
+                                Last stay {g.last_stay_detail?.move_in ? fmtShort(g.last_stay_detail.move_in) : "—"}
+                              </span>
+                              <span className="text-label text-ink-3">
+                                {g.last_stay_detail?.stay_unit === "night" ? "Daily" : "Monthly"}
+                                {g.stays_count && g.stays_count > 1 ? ` · ${g.stays_count} stays` : ""}
+                              </span>
+                            </span>
+                            <span className="shrink-0 rounded-full bg-glass-3 px-2.5 py-1 text-label font-semibold text-brand-text group-hover:bg-brand group-hover:text-white">
+                              Use
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : matches && !lookupBusy ? (
+                    <p className="rounded-[12px] border border-dashed border-glass-stroke px-3 py-2.5 text-label text-ink-2">
+                      No past guest matches “{lookupQ.trim()}”. Fill in the details below for a new guest.
+                    </p>
+                  ) : null}
                 </div>
               )}
 
