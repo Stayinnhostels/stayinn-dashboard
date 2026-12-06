@@ -8,6 +8,8 @@ export type CreateManualBookingInput = {
   guest_phone: string;
   guest_cnic?: string;
   guest_cnic_image_front?: string;
+  /** Returning guest: reuse ID photos from this earlier booking when none are uploaded. */
+  reuse_id_from_booking_id?: string;
   guest_cnic_image_back?: string;
   guest_b_form_image?: string;
   guest_father_name?: string;

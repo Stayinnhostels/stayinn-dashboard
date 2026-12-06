@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, CalendarDays, CreditCard, FileUp, Landmark, Loader2, Minus, Plus, Smartphone, Sparkles, UserPlus, Wallet, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, CreditCard, FileUp, Landmark, Loader2, Minus, Plus, Search, Smartphone, Sparkles, UserCheck, UserPlus, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { GlassButton, Tag } from "@/components/glass";
 import { RoomThumbnail } from "@/components/admin/room-thumbnail";
 import { ocrCnicApi } from "@/api/residents";
+import { getReturningGuestApi } from "@/api/rooms/roomBeds.api";
 import { useCreateManualBookingMutation } from "@/queries/bookings";
 import { useHostelScope } from "@/lib/use-hostel-scope";
 import { useAuthStore } from "@/stores/auth/auth.store";
@@ -15,6 +16,10 @@ import { showWalkInSuccessToast } from "./walk-in-toast";
 import { CollectedRow, ReceiptsReady, type SavedPayment } from "./payment-collected";
 import { Banner, DropZone, FieldLabel, InputShell, RoomPicker, Section, SegmentedField, StepBtn, TextField } from "./walk-in-modal";
 import type { Room } from "@/types/domain/room.types";
+import type { ReturningGuest } from "@/types/domain/room-beds.types";
+
+const fmtShort = (k: string | null | undefined) =>
+  k ? new Date(`${k}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 /**
  * Figma 06.12–06.14 · Add walk-in member (Bookings page). Upload the CNIC first — name,
@@ -69,6 +74,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
   const [pdfText, setPdfText] = useState<{ front?: string; back?: string }>({});
   const [ocrBusy, setOcrBusy] = useState(false);
   const [auto, setAuto] = useState<string[]>([]);
+  /** Returning guest found by phone / CNIC (prefilled from their last booking). */
+  const [lookupQ, setLookupQ] = useState("");
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [returning, setReturning] = useState<ReturningGuest | null>(null);
+  const [lookupMiss, setLookupMiss] = useState(false);
   const [name, setName] = useState("");
   const [cnic, setCnic] = useState("");
   const [father, setFather] = useState("");
@@ -109,6 +119,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
     setRoom(initialRoom);
     setPicking(!initialRoom);
     setUseBForm(false); setFront(""); setBack(""); setBForm(""); setPdf(""); setPdfName(""); setPdfText({}); setAuto([]);
+    setLookupQ(""); setReturning(null); setLookupMiss(false);
     setName(""); setCnic(""); setFather(""); setGender("male"); setAddress(""); setPhone(""); setGuardian(""); setEmail("");
     setType("employee"); setOrg(""); setUnit("month"); setMoveIn(todayKey()); setSeats(1); setLength(1);
     setBilling("full"); setFirstInput(""); setPayNow(1); setNegRent(false); setRentInput(""); setNegSec(false); setSecInput(""); setRetOn(false); setRetInput("");
@@ -204,7 +215,47 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
     return d;
   }, [moveIn, unit, length]);
   const fmtMoney = (n: number) => (cur === "usd" ? `$${n.toLocaleString("en-US")}` : `Rs ${Math.round(n).toLocaleString("en-US")}`);
-  const idUploaded = useBForm ? Boolean(bForm) : Boolean(front || pdf);
+  const newIdUploaded = useBForm ? Boolean(bForm) : Boolean(front || pdf);
+  const reuseId = Boolean(returning?.has_id_images) && !newIdUploaded;
+  const idUploaded = newIdUploaded || reuseId;
+
+  async function findReturning(q = lookupQ) {
+    const d = q.replace(/\D/g, "");
+    if (!token || d.length < 7) return;
+    setLookupBusy(true);
+    setLookupMiss(false);
+    try {
+      const isCnic = d.length === 13;
+      const g = await getReturningGuestApi(token, isCnic ? { cnic: d } : { phone: q });
+      if (!g) {
+        setLookupMiss(true);
+        return;
+      }
+      setReturning(g);
+      setName(g.guest_name || "");
+      setPhone(g.guest_phone || "");
+      setEmail(g.guest_email || "");
+      if (g.guest_gender === "male" || g.guest_gender === "female" || g.guest_gender === "other") setGender(g.guest_gender);
+      if (g.id_type === "b_form") setUseBForm(true);
+      setCnic(g.guest_cnic || "");
+      setFather(g.guest_father_name || "");
+      setAddress(g.guest_permanent_address || "");
+      setGuardian(g.guest_guardian_contact || "");
+      if (g.resident_type === "student" || g.resident_type === "employee" || g.resident_type === "other") {
+        setType(g.resident_type);
+        setOrg(g.resident_type === "student" ? g.guest_institution || "" : g.resident_type === "employee" ? g.guest_company || "" : "");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not search past guests");
+    } finally {
+      setLookupBusy(false);
+    }
+  }
+  function clearReturning() {
+    setReturning(null);
+    setLookupQ("");
+    setName(""); setCnic(""); setFather(""); setAddress(""); setPhone(""); setGuardian(""); setEmail(""); setOrg("");
+  }
   const freeSeats = room?.beds_available ?? 1;
 
   // ── Validation (Figma 06.14) ──
@@ -253,6 +304,7 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
         id_type: useBForm ? "b_form" : "cnic",
         ...(useBForm ? { guest_b_form_image: bForm || undefined } : { guest_cnic_image_front: front || undefined, guest_cnic_image_back: back || undefined }),
         ...(pdf ? { guest_cnic_pdf: pdf } : {}),
+        ...(reuseId && returning ? { reuse_id_from_booking_id: returning.booking_id } : {}),
         resident_type: type,
         ...(type === "employee" ? { guest_company: org.trim() } : type === "student" ? { guest_institution: org.trim() } : {}),
         seats_booked: seats,
@@ -368,6 +420,43 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                 </Banner>
               ) : null}
 
+              {/* Returning guest */}
+              {returning ? (
+                <Banner tone="success" icon={<UserCheck />} action={{ label: "Not them? Clear", onClick: clearReturning }}>
+                  <span className="font-semibold">Returning guest · {returning.guest_name}</span>
+                  {" — "}
+                  {returning.stays_count && returning.stays_count > 1 ? `${returning.stays_count} stays before. ` : ""}
+                  Last stay{returning.last_stay_detail?.room ? ` in ${returning.last_stay_detail.room}` : ""}
+                  {returning.last_stay_detail?.move_in ? `, ${fmtShort(returning.last_stay_detail.move_in)} – ${fmtShort(returning.last_stay_detail.check_out)}` : ""}
+                  {returning.last_stay_detail ? ` (${returning.last_stay_detail.stay_unit === "night" ? "daily" : "monthly"})` : ""}.
+                  {" "}Details are filled in from their record{returning.has_id_images ? " and their ID on file will be reused" : ""} — pick monthly or daily below.
+                  {returning.last_stay_detail?.status === "checked_in" || returning.last_stay_detail?.status === "confirmed" ? " Note: their last booking is still active." : ""}
+                </Banner>
+              ) : (
+                <div className="glass-2 flex flex-col gap-2 rounded-[18px] p-4">
+                  <FieldLabel>Stayed here before?</FieldLabel>
+                  <div className="flex gap-2">
+                    <InputShell icon={<Search />}>
+                      <input
+                        value={lookupQ}
+                        onChange={(e) => { setLookupQ(e.target.value); setLookupMiss(false); }}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void findReturning(); } }}
+                        placeholder="Search by phone or CNIC"
+                        inputMode="tel"
+                        aria-label="Search past guests by phone or CNIC"
+                        className="w-full bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
+                      />
+                    </InputShell>
+                    <GlassButton variant="glass" type="button" disabled={lookupBusy || lookupQ.replace(/\D/g, "").length < 7} onClick={() => void findReturning()}>
+                      {lookupBusy ? <Loader2 className="animate-spin" /> : <Search />} Find
+                    </GlassButton>
+                  </div>
+                  <p className="text-label text-ink-3">
+                    {lookupMiss ? "No past guest with that phone or CNIC — fill in the details below." : "Finds their last booking and fills in name, CNIC, address, guardian and ID."}
+                  </p>
+                </div>
+              )}
+
               {/* 1 · Guest ID */}
               <Section num={1} title="Guest ID">
                 <div className="-mt-1 flex items-center gap-3">
@@ -380,6 +469,11 @@ export function AddWalkInMemberModal({ open, onOpenChange, room: initialRoom = n
                     {pdfBusy ? <Loader2 className="animate-spin" /> : <FileUp />} {pdfBusy ? "Reading PDF…" : pdf ? "Replace PDF" : "Upload PDF"}
                   </GlassButton>
                 </div>
+                {reuseId ? (
+                  <p className="rounded-[12px] border border-success bg-success-tint px-3 py-2 text-label font-medium text-success">
+                    ID on file from the last stay will be reused. Upload new photos below only if their ID changed.
+                  </p>
+                ) : null}
                 {useBForm ? (
                   <DropZone label="B-Form" value={bForm} onChange={setBForm} />
                 ) : (

@@ -107,4 +107,11 @@ export type ReturningGuest = {
   guest_guardian_contact: string;
   has_id_images: boolean;
   last_stay: string | null;
+  guest_father_name?: string;
+  guest_permanent_address?: string;
+  resident_type?: string;
+  guest_company?: string;
+  guest_institution?: string;
+  last_stay_detail?: { move_in: string | null; check_out: string | null; stay_unit: "month" | "night"; status: string | null; room: string | null };
+  stays_count?: number;
 };
