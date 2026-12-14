@@ -45,6 +45,7 @@ import { BookingSecurityCard } from "@/components/admin/booking-security-card";
 import { ChangeRoomDialog } from "@/components/admin/change-room-dialog";
 import { EditBookingDialog } from "@/components/admin/edit-booking-dialog";
 import { ReceiptDialog } from "@/components/admin/booking-detail/receipt-dialog";
+import { SlipDownloadDialog } from "@/components/admin/bookings/slip-download-dialog";
 import { RecordPaymentSheet } from "@/components/admin/booking-detail/record-payment-sheet";
 import { CheckoutDialog } from "@/components/admin/booking-detail/checkout-dialog";
 import { ConfirmDialog } from "@/components/admin/settings/settings-kit";
@@ -123,6 +124,7 @@ function BookingDetailPage() {
   const [checkoutOpen, setCheckoutOpen] = useState(Boolean(checkoutFromSearch));
   const [payOpen, setPayOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [slipOpen, setSlipOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const idInput = useRef<HTMLInputElement>(null);
@@ -242,6 +244,7 @@ function BookingDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <GlassButton variant="glass" onClick={() => setEditOpen(true)}><Pencil /> Edit</GlassButton>
           <GlassButton variant="glass" onClick={() => setReceiptOpen(true)}><Printer /> Print receipt</GlassButton>
+          <GlassButton variant="glass" onClick={() => setSlipOpen(true)}><Download /> Payment slips</GlassButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label="More actions" className="glass-2 flex size-10 cursor-pointer items-center justify-center rounded-[12px] text-ink outline-none hover:bg-glass-inset focus-visible:ring-2 focus-visible:ring-brand-border">
@@ -380,6 +383,7 @@ function BookingDetailPage() {
         }
       />
       <ReceiptDialog booking={b} open={receiptOpen} onOpenChange={setReceiptOpen} />
+      <SlipDownloadDialog bookingId={b.id} guestName={b.guest_name} open={slipOpen} onOpenChange={setSlipOpen} />
       <GlassModal open={securityOpen} onOpenChange={setSecurityOpen} title="Security deposit">
         <BookingSecurityCard booking={b} />
       </GlassModal>

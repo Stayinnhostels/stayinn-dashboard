@@ -64,6 +64,7 @@ import { formatMoney } from "@/lib/payments";
 import { useHostelScope } from "@/lib/use-hostel-scope";
 import { useAuthStore } from "@/stores/auth/auth.store";
 import { cn } from "@/lib/utils";
+import { SlipDownloadDialog } from "@/components/admin/bookings/slip-download-dialog";
 import type {
   Booking,
   BookingSort,
@@ -140,6 +141,7 @@ function BookingsListPage() {
   const [rowsPerPage, setRowsPerPage] = usePersistentState("stayinn.bookings.rows", 25, isRows);
   const [columnState, setColumnState] = useColumnState();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [slipFor, setSlipFor] = useState<Booking | null>(null);
 
   // Show a backdrop behind the filter bar only once it is stuck to the top.
   const stickySentinel = useRef<HTMLDivElement>(null);
@@ -376,7 +378,7 @@ function BookingsListPage() {
     setSelected(on ? new Set(bookings.map((b) => b.id)) : new Set());
 
   const renderMenu = (b: Booking, trigger: ReactNode) => (
-    <RowMenu booking={b} trigger={trigger} onOpen={openBooking} onStatus={changeStatus} />
+    <RowMenu booking={b} trigger={trigger} onOpen={openBooking} onStatus={changeStatus} onSlip={setSlipFor} />
   );
 
   const k = summary?.kpis;
@@ -396,6 +398,12 @@ function BookingsListPage() {
 
   return (
     <div className="flex flex-col pb-20">
+      <SlipDownloadDialog
+        bookingId={slipFor?.id ?? null}
+        guestName={slipFor?.guest_name}
+        open={slipFor != null}
+        onOpenChange={(o) => !o && setSlipFor(null)}
+      />
       <BookingRefundDialog
         open={cancelId != null}
         booking={cancelBooking}
@@ -912,11 +920,13 @@ function RowMenu({
   trigger,
   onOpen,
   onStatus,
+  onSlip,
 }: {
   booking: Booking;
   trigger: ReactNode;
   onOpen: (b: Booking, opts?: { edit?: boolean; hash?: string }) => void;
   onStatus: (b: Booking, s: BookingStatus) => void;
+  onSlip: (b: Booking) => void;
 }) {
   const closed = b.status === "cancelled" || b.status === "checked_out";
   return (
@@ -938,6 +948,9 @@ function RowMenu({
           onSelect={() => onOpen(b, { hash: "booking-invoice" })}
         >
           Invoice
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => onSlip(b)}>
+          Download payment slip
         </DropdownMenuItem>
         {!closed ? <DropdownMenuSeparator className="my-1 bg-glass-divider" /> : null}
         {b.status === "pending" ? (
