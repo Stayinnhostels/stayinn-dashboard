@@ -27,6 +27,7 @@ export type CreateManualBookingInput = {
   nights?: number;
   months_to_pay?: number;
   /** full = charge whole arrival month; prorate = remaining days only; custom = first_month_amount */
+  billing_cycle?: "calendar" | "check_in";
   first_month_billing?: "full" | "prorate" | "custom";
   /** Arrival-month charge for custom (any amount, above or below prorated) */
   first_month_amount?: number;

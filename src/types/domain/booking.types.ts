@@ -61,6 +61,7 @@ export type Booking = {
   amount_retained?: number | null;
   /** How the arrival month was charged at check-in. */
   first_month_billing?: "full" | "prorate" | "custom" | null;
+  billing_cycle?: "calendar" | "check_in" | null;
   rent_ledger?: BookingRentLedgerEntry[];
   resident_extras?: ResidentExtra[];
   status: BookingStatus;

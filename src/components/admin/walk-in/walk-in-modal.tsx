@@ -179,6 +179,8 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   const [resType, setResType] = useState<"student" | "employee" | "other">("employee");
   const [org, setOrg] = useState("");
   const [billing, setBilling] = useState<"full" | "prorate">("full");
+  /** Rent months: cycles from the check-in date (14 Dec → 14 Jan = 1 month) or calendar months. */
+  const [cycle, setCycle] = useState<"check_in" | "calendar">("check_in");
   /** Prorated arrival-month charge typed by the admin (empty = use the worked-out amount). */
   const [firstInput, setFirstInput] = useState("");
   const [payNow, setPayNow] = useState(1);
@@ -280,7 +282,7 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   const prorated = Math.round((monthly * daysLeft) / dim);
   const customFirst = firstInput === "" ? null : Number(firstInput);
   const proratedCharge = customFirst != null && Number.isFinite(customFirst) && customFirst >= 0 ? customFirst : prorated;
-  const firstCharge = billing === "prorate" ? proratedCharge : monthly;
+  const firstCharge = cycle === "calendar" && billing === "prorate" ? proratedCharge : monthly;
   const listSecurity = monthlyStay ? securityDepositForSeats(Math.max(seats, 1), currency) : 0;
   const security = monthlyStay ? (negSec && secInput !== "" ? Number(secInput) || 0 : listSecurity) : 0;
   const returnable = retOn && retInput !== "" ? Math.min(Number(retInput) || 0, security) : security;
@@ -300,6 +302,12 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   const balance = Math.round((dueNow - receivedNum) * 100) / 100;
   const payState = !seats ? "unpaid" : receivedNum <= 0 ? "unpaid" : receivedNum > dueNow ? "overpaid" : receivedNum >= dueNow ? "paid" : "partial";
   const checkOutKey = addToKey(checkInDate, dur.unit, dur.n);
+  /** Last day of the first rent cycle (check-in + 1 month − 1 day). */
+  const firstCycleEnd = (() => {
+    const [y, m, d] = addToKey(checkInDate, "month", 1).split("-").map(Number);
+    const x = new Date(y, m - 1, d - 1);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  })();
   const idUploaded = idType === "cnic" ? Boolean(front && back) : Boolean(front);
   const bedLabel = beds.length ? beds.map((n) => `Bed ${n}`).join(", ") : null;
 
@@ -321,7 +329,7 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
   if (epe) errors.emPhone = epe === "Phone is required" ? "Emergency phone is required" : epe;
   if ((resType === "employee" || resType === "student") && !org.trim()) errors.org = resType === "employee" ? "Company name is required" : "Institution name is required";
   if (monthlyStay && negRent && !(Number(rentInput) > 0)) errors.rent = "Enter the agreed monthly rent";
-  if (monthlyStay && billing === "prorate" && customFirst != null && (!Number.isFinite(customFirst) || customFirst < 0)) errors.firstMonth = "Enter a valid amount";
+  if (monthlyStay && cycle === "calendar" && billing === "prorate" && customFirst != null && (!Number.isFinite(customFirst) || customFirst < 0)) errors.firstMonth = "Enter a valid amount";
   if (rentPaid && (!Number.isFinite(rentNum) || rentNum <= 0)) errors.received = "Enter the rent received, or mark rent Unpaid";
   else if (rentPaid && rentNum > rentDueNow && seats) errors.received = `Exceeds ${money(rentDueNow, currency)} rent due now — enter ${Math.round(rentDueNow).toLocaleString("en-US")} or less`;
   const errorCount = Object.keys(errors).length;
@@ -402,8 +410,9 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
           ? {
               months: dur.n,
               months_to_pay: payMonths,
-              first_month_billing: billing,
-              ...(billing === "prorate" && customFirst != null && Number.isFinite(customFirst) ? { first_month_amount: customFirst } : {}),
+              billing_cycle: cycle,
+              first_month_billing: cycle === "check_in" ? "full" : billing,
+              ...(cycle === "calendar" && billing === "prorate" && customFirst != null && Number.isFinite(customFirst) ? { first_month_amount: customFirst } : {}),
               ...(negRent ? { price_per_seat: rentPerSeat } : {}),
               security_amount: security,
               security_returnable: returnable,
@@ -553,7 +562,9 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
                         ...(monthlyStay
                           ? ([
                               ["Rent / month", seats ? `${money(monthly, currency)}${negRent && rentPerSeat !== rate ? " (negotiated)" : ""}` : "—"],
-                              [`${monShort} (${billing === "prorate" ? "prorated" : "full"})`, seats ? money(firstCharge, currency) : "—"],
+                              cycle === "check_in"
+                                ? ["Rent cycle", `${fmtShort(checkInDate)} – ${fmtShort(firstCycleEnd)}`]
+                                : [`${monShort} (${billing === "prorate" ? "prorated" : "full"})`, seats ? money(firstCharge, currency) : "—"],
                               ["Security (once)", money(security, currency)],
                             ] as [string, string][])
                           : ([["Rate", seats ? `${money(rate, currency)} × ${seats} seat${seats === 1 ? "" : "s"} × ${dur.n} ${dur.n === 1 ? "night" : "nights"}` : "—"]] as [string, string][])),
@@ -828,13 +839,28 @@ export function WalkInModal({ open, onOpenChange, room: initialRoom = null, pres
                   <Section num={3} title={monthlyStay ? "Billing & payment" : "Payment"}>
                     {monthlyStay ? (
                       <div className="flex flex-col gap-3">
-                        <SegmentedField
-                          label={`Arrival month (${monShort}) charge`}
-                          value={billing}
-                          onChange={(v) => setBilling(v as typeof billing)}
-                          options={[["full", `Full month — ${money(monthly, currency)}`], ["prorate", `Prorated — ${money(proratedCharge, currency)}`]]}
-                        />
-                        {billing === "prorate" ? (
+                        <div className="flex flex-col gap-1.5">
+                          <SegmentedField
+                            label="Rent months"
+                            value={cycle}
+                            onChange={(v) => setCycle(v as typeof cycle)}
+                            options={[["check_in", "From check-in date"], ["calendar", "Calendar months"]]}
+                          />
+                          <span className="text-label text-ink-3">
+                            {cycle === "check_in"
+                              ? `Each month runs from the check-in day: ${fmtShort(checkInDate)} – ${fmtShort(firstCycleEnd)}, and so on. ${dur.n} month${dur.n === 1 ? "" : "s"} = ${dur.n} rent slip${dur.n === 1 ? "" : "s"}.`
+                              : "Rent follows calendar months (1st to month end). A mid-month check-in also bills the check-out month."}
+                          </span>
+                        </div>
+                        {cycle === "calendar" ? (
+                          <SegmentedField
+                            label={`Arrival month (${monShort}) charge`}
+                            value={billing}
+                            onChange={(v) => setBilling(v as typeof billing)}
+                            options={[["full", `Full month — ${money(monthly, currency)}`], ["prorate", `Prorated — ${money(proratedCharge, currency)}`]]}
+                          />
+                        ) : null}
+                        {cycle === "calendar" && billing === "prorate" ? (
                           <div className="flex flex-col gap-1.5">
                             <TextField label={`Prorated charge for ${monShort}`} value={firstInput} onChange={(v) => setFirstInput(v.replace(/[^\d.]/g, ""))} placeholder={String(prorated)} inputMode="decimal" error={fieldError("firstMonth")} />
                             <p className="text-label text-ink-3">
