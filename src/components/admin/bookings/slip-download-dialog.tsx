@@ -91,7 +91,7 @@ export function SlipDownloadDialog({
                         </span>
                         {withSecurity ? (
                           <span className="inline-flex items-center gap-1 text-label text-brand-text">
-                            <ShieldCheck className="size-3.5" aria-hidden /> Security refundable at check-out
+                            <ShieldCheck className="size-3.5" aria-hidden /> Security: 50% non-refundable (maintenance), 50% refundable at check-out
                           </span>
                         ) : null}
                       </div>
