@@ -64,9 +64,29 @@ function formatApiErrorMessage(data: ApiErrorBody, status: number): string {
   return `Request failed (${status})`;
 }
 
+/** True when a JWT access token is expired (or about to be). Unreadable tokens count as valid. */
+function isTokenExpiring(token: string, marginMs = 15_000): boolean {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return false;
+    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: unknown };
+    return typeof payload.exp === "number" && payload.exp * 1000 < Date.now() + marginMs;
+  } catch {
+    return false;
+  }
+}
+
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
-  const { token, headers: initHeaders, body, skipAuthRefresh, ...rest } = options;
+  const { token: initialToken, headers: initHeaders, body, skipAuthRefresh, ...rest } = options;
+  let token = initialToken;
   const headers = new Headers(initHeaders);
+
+  // Opening the dashboard with an expired saved token used to send every request, get 401s,
+  // refresh, then send them all again. Refresh once first instead (single-flight).
+  if (token?.trim() && !skipAuthRefresh && path !== "/api/auth/refresh" && isTokenExpiring(token)) {
+    const nextToken = await refreshDashboardSession();
+    if (nextToken) token = nextToken;
+  }
 
   if (body !== undefined && body !== null && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
